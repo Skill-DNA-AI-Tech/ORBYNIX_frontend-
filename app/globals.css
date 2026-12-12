@@ -1,0 +1,12 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { --ink: #0a1732; }
+* { box-sizing: border-box; }
+html { background: #f7f9fc; }
+body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: var(--ink); }
+button, a { -webkit-tap-highlight-color: transparent; }
+.chart-grid { background-image: linear-gradient(to bottom, #e8edf5 1px, transparent 1px); background-size: 100% 25%; }
+.chart-line { clip-path: polygon(0 72%, 8% 66%, 16% 71%, 25% 48%, 33% 57%, 42% 38%, 50% 44%, 58% 27%, 67% 38%, 75% 22%, 83% 31%, 92% 15%, 100% 22%, 100% 100%, 0 100%); }
+.chart-line-alt { clip-path: polygon(0 86%, 8% 78%, 16% 81%, 25% 72%, 33% 76%, 42% 68%, 50% 72%, 58% 58%, 67% 63%, 75% 53%, 83% 61%, 92% 48%, 100% 55%, 100% 100%, 0 100%); }
