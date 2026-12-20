@@ -3,8 +3,11 @@ import type { ReactNode } from 'react';
 
 export const navItems = [
   { label: 'Overview', href: '/', icon: '⌂' },
+  { label: 'Workspace', href: '/workspace', icon: '▣' },
   { label: 'Customers', href: '/customers', icon: '◎' },
   { label: 'Tasks', href: '/tasks', icon: '✓' },
+  { label: 'Calendar', href: '/calendar', icon: '◷' },
+  { label: 'Inbox', href: '/inbox', icon: '✉' },
   { label: 'Finance', href: '/finance', icon: '↗' },
   { label: 'Inventory', href: '/inventory', icon: '▦' },
   { label: 'Employees', href: '/employees', icon: '♙' },
