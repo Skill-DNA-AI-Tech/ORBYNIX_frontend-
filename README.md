@@ -1,6 +1,6 @@
 # ORBYNIX Frontend
 
-A polished, dependency-light Next.js 15 + TypeScript + Tailwind starter for ORBYNIX — AI Business Operating System.
+A Next.js 15 + TypeScript + Tailwind frontend for ORBYNIX — AI Business Operating System.
 
 ## Run locally
 
@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. The app is intentionally self-contained: all dashboard values are clearly labeled demo data and no external services or environment variables are required.
+Open `http://localhost:3000`. Set `VITE_API_BASE_URL` to the deployed backend URL or a local backend URL. The frontend reads dashboard, customer, and task data from the backend; it does not provide sample records when the API is unavailable.
 
 ## Checks
 
@@ -23,4 +23,4 @@ This project uses the OpenNext Cloudflare adapter. Configure the Cloudflare depl
 
 ## Routes
 
-`/` overview dashboard · `/login` demo sign-in · `/dashboard` dashboard alias · `/customers` · `/tasks` · `/finance` · `/inventory` · `/employees` · `/ai-assistant` · `/settings`
+`/` overview dashboard · `/login` workspace access · `/dashboard` dashboard alias · `/customers` · `/tasks` · `/finance` · `/inventory` · `/employees` · `/ai-assistant` · `/settings`

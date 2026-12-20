@@ -48,7 +48,7 @@ export function useDashboardData(): DashboardState {
 
   useEffect(() => {
     if (!API_BASE_URL) {
-      setState((current) => ({ ...current, loading: false }));
+      setState((current) => ({ ...current, loading: false, error: 'Production API URL is not configured.' }));
       return;
     }
 
@@ -97,7 +97,7 @@ export function useDashboardData(): DashboardState {
 }
 
 export function ApiStatusBadge({ loading, live, error }: Pick<DashboardState, 'loading' | 'live' | 'error'>) {
-  const label = loading ? 'Connecting…' : live ? 'Live API' : 'Demo mode';
+  const label = loading ? 'Connecting…' : live ? 'Live API' : 'API unavailable';
   const classes = loading || live ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500';
 
   return (
@@ -129,19 +129,19 @@ function collectionCount(value: unknown) {
   return firstNumber(record.total, record.count, record.total_count, record.totalCount, Array.isArray(record.data) ? record.data.length : null);
 }
 
-function money(value: number | null, fallback: string) {
-  return value === null ? fallback : `$${Math.round(value).toLocaleString('en-US')}`;
+function money(value: number | null) {
+  return value === null ? '—' : `$${Math.round(value).toLocaleString('en-US')}`;
 }
 
-function number(value: number | null, fallback: string) {
-  return value === null ? fallback : Math.round(value).toLocaleString('en-US');
+function number(value: number | null) {
+  return value === null ? '—' : Math.round(value).toLocaleString('en-US');
 }
 
 export function DashboardKpis({ state }: { state: DashboardState }) {
   const values = useMemo(() => {
     const overview = asRecord(state.data.overview);
     const nested = asRecord(overview.data);
-    const source = { ...nested, ...overview };
+    const source = { ...nested, ...overview, ...asRecord(overview.metrics) };
     const revenue = firstNumber(source.total_revenue, source.totalRevenue, source.revenue, source.monthly_revenue, source.monthlyRevenue);
     const profit = firstNumber(source.net_profit, source.netProfit, source.profit);
     const customers = firstNumber(source.new_customers, source.newCustomers) ?? collectionCount(state.data.customers);
@@ -151,10 +151,10 @@ export function DashboardKpis({ state }: { state: DashboardState }) {
 
   return (
     <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <KpiCard label="Total revenue" value={money(values.revenue, '$128,430')} change={values.revenue === null ? 'Demo' : 'Live'} note={values.revenue === null ? 'Demo fallback · connect API for live data' : 'From /api/v1/overview'} />
-      <KpiCard label="Net profit" value={money(values.profit, '$42,890')} change={values.profit === null ? 'Demo' : 'Live'} note={values.profit === null ? 'Demo fallback · connect API for live data' : 'From /api/v1/overview'} accent="green" />
-      <KpiCard label="Open tasks" value={number(values.tasks, '24')} change={values.tasks === null ? 'Demo' : 'Live'} note={values.tasks === null ? 'Demo fallback · connect API for live data' : 'From /api/v1/tasks'} accent="purple" />
-      <KpiCard label="New customers" value={number(values.customers, '186')} change={values.customers === null ? 'Demo' : 'Live'} note={values.customers === null ? 'Demo fallback · connect API for live data' : 'From /api/v1/customers'} accent="orange" />
+      <KpiCard label="Total revenue" value={money(values.revenue)} change={values.revenue === null ? 'Not configured' : 'Live'} note={values.revenue === null ? 'No revenue metric is provided by the production API' : 'From /api/v1/overview'} />
+      <KpiCard label="Net profit" value={money(values.profit)} change={values.profit === null ? 'Not configured' : 'Live'} note={values.profit === null ? 'No profit metric is provided by the production API' : 'From /api/v1/overview'} accent="green" />
+      <KpiCard label="Open tasks" value={number(values.tasks)} change={values.tasks === null ? 'Unavailable' : 'Live'} note={values.tasks === null ? 'Waiting for production API data' : 'From /api/v1/overview'} accent="purple" />
+      <KpiCard label="Total customers" value={number(values.customers)} change={values.customers === null ? 'Unavailable' : 'Live'} note={values.customers === null ? 'Waiting for production API data' : 'From /api/v1/overview'} accent="orange" />
     </div>
   );
 }
