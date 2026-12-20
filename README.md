@@ -14,12 +14,12 @@ Open `http://localhost:3000`. The app is intentionally self-contained: all dashb
 ## Checks
 
 - `npm run typecheck` — TypeScript validation
-- `npm run build` — production build
-- `npm run cloudflare:build` — OpenNext Cloudflare Worker build
+- `npm run build` — standard Next.js production build
+- `npm run cloudflare:build` — OpenNext Cloudflare Worker production build
 
 ## Cloudflare deployment
 
-This project uses the OpenNext Cloudflare adapter. Configure the Cloudflare deployment for the `main` branch with `/` as the root directory, `npm run cloudflare:build` as the build command, and `npx wrangler deploy` as the deploy command. Set `VITE_API_BASE_URL` to `https://orbynix-backend.onrender.com` in the Cloudflare environment variables. The checked-in `wrangler.jsonc` points Wrangler at the generated `.open-next/worker.js` and static assets.
+This project uses the OpenNext Cloudflare adapter. Configure the Cloudflare deployment for the `main` branch with `/` as the root directory, `npm run cloudflare:build` as the build command, and `npx wrangler deploy` as the deploy command. Do not use `npm run build` here: it only runs the standard Next.js build and does not generate `.open-next/worker.js`. Set `VITE_API_BASE_URL` to `https://orbynix-backend.onrender.com` in the Cloudflare environment variables. The checked-in `wrangler.jsonc` points Wrangler at the generated `.open-next/worker.js` and static assets.
 
 ## Routes
 

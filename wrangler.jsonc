@@ -2,6 +2,9 @@
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"main": ".open-next/worker.js",
 	"name": "orbynix-frontend",
+	"build": {
+		"command": "npm run cloudflare:build"
+	},
 	"compatibility_date": "2026-12-17",
 	"compatibility_flags": [
 		"nodejs_compat",
