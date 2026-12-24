@@ -1,173 +1,161 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { KpiCard } from '@/components/ui';
+import Link from 'next/link';
+import { useCallback, useEffect, useState } from 'react';
+import { apiFetch, useAuth } from '@/components/auth-client';
+import { KpiCard, SectionCard } from '@/components/ui';
 
-export type DashboardApiData = {
-  health: unknown | null;
-  overview: unknown | null;
-  customers: unknown | null;
-  tasks: unknown | null;
+type OverviewPayload = {
+  metrics?: {
+    customers?: number;
+    active_customers?: number;
+    open_tasks?: number;
+    at_risk_customers?: number;
+  };
+  focus?: string[];
 };
-
-type DashboardState = {
-  data: DashboardApiData;
-  loading: boolean;
-  error: string | null;
-  live: boolean;
-};
-
-const API_BASE_URL = process.env.VITE_API_BASE_URL || process.env.NEXT_PUBLIC_API_BASE_URL || '';
-
-function apiUrl(path: string) {
-  return `${API_BASE_URL.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
-}
-
-async function fetchJson(path: string, signal: AbortSignal): Promise<unknown> {
-  const response = await fetch(apiUrl(path), {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-    signal,
-    cache: 'no-store',
-  });
-
-  if (!response.ok) {
-    throw new Error(`${path} returned ${response.status}`);
-  }
-
-  return response.json() as Promise<unknown>;
-}
-
-export function useDashboardData(): DashboardState {
-  const [state, setState] = useState<DashboardState>({
-    data: { health: null, overview: null, customers: null, tasks: null },
-    loading: Boolean(API_BASE_URL),
-    error: null,
-    live: false,
-  });
-
-  useEffect(() => {
-    if (!API_BASE_URL) {
-      setState((current) => ({ ...current, loading: false, error: 'Production API URL is not configured.' }));
-      return;
-    }
-
-    const controller = new AbortController();
-    let active = true;
-
-    async function load() {
-      const paths = ['/health', '/api/v1/overview', '/api/v1/customers', '/api/v1/tasks'] as const;
-      const results = await Promise.allSettled(paths.map((path) => fetchJson(path, controller.signal)));
-      if (!active) return;
-
-      const [health, overview, customers, tasks] = results;
-      const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
-      const data: DashboardApiData = {
-        health: health.status === 'fulfilled' ? health.value : null,
-        overview: overview.status === 'fulfilled' ? overview.value : null,
-        customers: customers.status === 'fulfilled' ? customers.value : null,
-        tasks: tasks.status === 'fulfilled' ? tasks.value : null,
-      };
-
-      setState({
-        data,
-        loading: false,
-        error: failures.length ? `Live API unavailable for ${failures.length} endpoint${failures.length === 1 ? '' : 's'}.` : null,
-        live: health.status === 'fulfilled',
-      });
-    }
-
-    void load().catch((error: unknown) => {
-      if (!active || controller.signal.aborted) return;
-      setState({
-        data: { health: null, overview: null, customers: null, tasks: null },
-        loading: false,
-        error: error instanceof Error ? error.message : 'Unable to reach the API.',
-        live: false,
-      });
-    });
-
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, []);
-
-  return state;
-}
-
-export function ApiStatusBadge({ loading, live, error }: Pick<DashboardState, 'loading' | 'live' | 'error'>) {
-  const label = loading ? 'Connecting…' : live ? 'Live API' : 'API unavailable';
-  const classes = loading || live ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500';
-
-  return (
-    <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-      <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[10px] font-black uppercase tracking-[.12em] ${classes}`}>
-        <span className={`h-1.5 w-1.5 rounded-full ${loading || live ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-        {label}
-      </span>
-      {error && <span className="text-[10px] font-semibold text-orange-600">{error}</span>}
-    </div>
-  );
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
-function firstNumber(...values: unknown[]) {
-  for (const value of values) {
-    if (typeof value === 'number' && Number.isFinite(value)) return value;
-    if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value.replace(/[$,]/g, '')))) return Number(value.replace(/[$,]/g, ''));
-  }
-  return null;
-}
-
-function collectionCount(value: unknown) {
-  if (Array.isArray(value)) return value.length;
-  const record = asRecord(value);
-  return firstNumber(record.total, record.count, record.total_count, record.totalCount, Array.isArray(record.data) ? record.data.length : null);
-}
-
-function money(value: number | null) {
-  return value === null ? '—' : `$${Math.round(value).toLocaleString('en-US')}`;
-}
-
-function number(value: number | null) {
-  return value === null ? '—' : Math.round(value).toLocaleString('en-US');
-}
-
-export function DashboardKpis({ state }: { state: DashboardState }) {
-  const values = useMemo(() => {
-    const overview = asRecord(state.data.overview);
-    const nested = asRecord(overview.data);
-    const source = { ...nested, ...overview, ...asRecord(overview.metrics) };
-    const revenue = firstNumber(source.total_revenue, source.totalRevenue, source.revenue, source.monthly_revenue, source.monthlyRevenue);
-    const profit = firstNumber(source.net_profit, source.netProfit, source.profit);
-    const customers = firstNumber(source.new_customers, source.newCustomers) ?? collectionCount(state.data.customers);
-    const tasks = firstNumber(source.open_tasks, source.openTasks) ?? collectionCount(state.data.tasks);
-    return { revenue, profit, customers, tasks };
-  }, [state.data]);
-
-  return (
-    <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <KpiCard label="Total revenue" value={money(values.revenue)} change={values.revenue === null ? 'Not configured' : 'Live'} note={values.revenue === null ? 'No revenue metric is provided by the production API' : 'From /api/v1/overview'} />
-      <KpiCard label="Net profit" value={money(values.profit)} change={values.profit === null ? 'Not configured' : 'Live'} note={values.profit === null ? 'No profit metric is provided by the production API' : 'From /api/v1/overview'} accent="green" />
-      <KpiCard label="Open tasks" value={number(values.tasks)} change={values.tasks === null ? 'Unavailable' : 'Live'} note={values.tasks === null ? 'Waiting for production API data' : 'From /api/v1/overview'} accent="purple" />
-      <KpiCard label="Total customers" value={number(values.customers)} change={values.customers === null ? 'Unavailable' : 'Live'} note={values.customers === null ? 'Waiting for production API data' : 'From /api/v1/overview'} accent="orange" />
-    </div>
-  );
-}
 
 export function DashboardData() {
-  const state = useDashboardData();
+  const { profile, loading: authLoading, isAuthenticated } = useAuth();
+  const [overview, setOverview] = useState<OverviewPayload | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+
+  const load = useCallback(async () => {
+    if (!isAuthenticated) return;
+    try {
+      const data = await apiFetch<OverviewPayload>('/api/v1/overview');
+      setOverview(data);
+      setError(null);
+      setLastUpdated(new Date());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to reach workspace API');
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void load();
+    const interval = setInterval(() => void load(), 15000);
+    return () => clearInterval(interval);
+  }, [isAuthenticated, load]);
+
+  if (authLoading) {
+    return <p className="mt-6 text-sm text-slate-400">Loading workspace…</p>;
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <div className="mt-6 rounded-2xl border border-blue-100 bg-white p-6 shadow-sm">
+        <p className="text-base font-extrabold text-ink">Sign in to access live workspace data</p>
+        <p className="mt-1 text-sm text-slate-500">
+          All ORBYNIX modules are protected by Supabase JWT authentication and company-level RBAC.
+        </p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <Link href="/login" className="rounded-xl bg-electric px-5 py-2.5 text-xs font-bold text-white">
+            Sign in
+          </Link>
+          <Link href="/signup" className="rounded-xl border border-slate-200 px-5 py-2.5 text-xs font-bold text-ink">
+            Create company workspace
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const metrics = overview?.metrics;
+  const enabledCards = (profile?.allowed_cards || [])
+    .filter((c) => c.is_enabled && c.can_view && c.key !== 'overview')
+    .sort((a, b) => a.sort_order - b.sort_order);
+
+  const fmt = (v: number | undefined) => (typeof v === 'number' ? v.toLocaleString('en-US') : '—');
+
   return (
     <>
-      <div className="mt-5 flex items-center justify-between gap-3">
-        <ApiStatusBadge loading={state.loading} live={state.live} error={state.error} />
-        {state.loading && <span className="text-[10px] font-semibold text-slate-400">Loading workspace data…</span>}
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        <span
+          className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[10px] font-black uppercase tracking-[.12em] ${
+            error ? 'bg-orange-50 text-orange-700' : 'bg-emerald-50 text-emerald-700'
+          }`}
+        >
+          <span className={`h-1.5 w-1.5 rounded-full ${error ? 'bg-orange-500' : 'bg-emerald-500'}`} />
+          {error ? 'Sync issue' : 'Authenticated live sync'}
+        </span>
+        {profile?.company_name && (
+          <span className="rounded-full bg-blue-50 px-3 py-1 text-[10px] font-black uppercase text-electric">
+            {profile.company_name} · {profile.business_model.replace('_', ' ')}
+          </span>
+        )}
+        {lastUpdated && (
+          <span className="text-[10px] font-semibold text-slate-400">
+            Synced {lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}
+          </span>
+        )}
+        {error && <span className="text-[10px] font-semibold text-orange-600">{error}</span>}
       </div>
-      <DashboardKpis state={state} />
+
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard label="Total customers" value={fmt(metrics?.customers)} change="Live" note="Scoped to your company" />
+        <KpiCard label="Active accounts" value={fmt(metrics?.active_customers)} change="Healthy" note="From /api/v1/overview" accent="green" />
+        <KpiCard label="Open tasks" value={fmt(metrics?.open_tasks)} change="Actionable" note="Auto-syncs every 15s" accent="purple" />
+        <KpiCard label="At-risk accounts" value={fmt(metrics?.at_risk_customers)} change={metrics?.at_risk_customers ? 'Needs review' : 'Clear'} note="Flagged in Supabase" accent="orange" />
+      </div>
+
+      {enabledCards.length > 0 && (
+        <SectionCard
+          title="Enabled workspace cards"
+          subtitle="Controlled dynamically by Platform Super Admin — no rebuild needed"
+          className="mt-6"
+        >
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {enabledCards.map((card) => (
+              <Link
+                key={card.key}
+                href={card.route_web}
+                className="rounded-xl border border-slate-100 bg-slate-50/60 p-4 transition hover:border-electric/50 hover:bg-white"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-extrabold text-ink">{card.title}</p>
+                  <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase text-electric">
+                    {card.category}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs leading-5 text-slate-500">{card.description}</p>
+                <p className="mt-3 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                  {[
+                    card.can_view ? 'View' : '',
+                    card.can_create ? 'Create' : '',
+                    card.can_edit ? 'Edit' : '',
+                    card.can_delete ? 'Delete' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </SectionCard>
+      )}
+
+      {overview?.focus && overview.focus.length > 0 && (
+        <SectionCard title="Priority focus" subtitle="Top open tasks synced in real time" className="mt-6">
+          <div className="mt-4 space-y-2.5">
+            {overview.focus.map((item, idx) => (
+              <Link
+                key={`${item}-${idx}`}
+                href="/tasks"
+                className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3.5 text-sm font-semibold text-ink hover:border-electric/40"
+              >
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-blue-50 text-xs font-black text-electric">
+                  {idx + 1}
+                </span>
+                <span className="flex-1">{item}</span>
+                <span className="text-xs font-bold text-electric">Open →</span>
+              </Link>
+            ))}
+          </div>
+        </SectionCard>
+      )}
     </>
   );
 }

@@ -45,11 +45,75 @@ export interface OverviewResponse {
   focus: string[];
 }
 
+export interface ResolvedCard {
+  key: string;
+  title: string;
+  description: string;
+  category: string;
+  route_web: string;
+  route_mobile: string;
+  sort_order: number;
+  is_enabled: boolean;
+  can_view: boolean;
+  can_create: boolean;
+  can_edit: boolean;
+  can_delete: boolean;
+}
+
+export interface AuthSessionResponse {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_in: number;
+  expires_at?: number | null;
+  user_id: string;
+  email: string;
+  display_name: string;
+  is_super_admin: boolean;
+}
+
 export interface MeResponse {
   user_id: string;
+  email?: string;
   display_name: string;
-  role: 'owner' | 'admin' | 'member' | 'viewer' | string;
-  tenant: TenantContext;
+  role: 'owner' | 'company_admin' | 'manager' | 'developer' | 'tester' | 'member' | string;
+  department?: string | null;
+  is_super_admin?: boolean;
+  company_name?: string | null;
+  company_status?: string | null;
+  business_model?: string;
+  tenant: TenantContext | null;
+  allowed_cards?: ResolvedCard[];
+}
+
+export interface Defect {
+  id: string;
+  title: string;
+  description: string;
+  severity: 'low' | 'medium' | 'high' | 'critical' | string;
+  status: string;
+  reporter_id: string;
+  reporter_name: string;
+  assignee_name?: string | null;
+  repro_steps?: string | null;
+  environment?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DefectCreate {
+  title: string;
+  description?: string;
+  severity?: 'low' | 'medium' | 'high' | 'critical';
+  assignee_name?: string | null;
+  repro_steps?: string | null;
+  environment?: string | null;
+}
+
+export interface DefectUpdate {
+  status?: string;
+  severity?: string;
+  assignee_name?: string | null;
 }
 
 export interface CollectionResponse<T> {
@@ -119,4 +183,55 @@ export interface ApiErrorEnvelope {
     details?: Record<string, unknown>;
   };
   detail?: string;
+}
+
+export interface CustomerCreate {
+  name: string;
+  industry?: string;
+  status?: 'active' | 'at_risk' | 'inactive' | string;
+  health_score?: number;
+}
+
+export interface CustomerUpdate {
+  name?: string;
+  industry?: string;
+  status?: 'active' | 'at_risk' | 'inactive' | string;
+  health_score?: number;
+}
+
+export interface TaskCreate {
+  title: string;
+  status?: 'todo' | 'in_progress' | 'blocked' | 'done' | string;
+  priority?: 'low' | 'medium' | 'high' | 'urgent' | string;
+  assignee: string;
+  due_at: string;
+}
+
+export interface TaskUpdate {
+  title?: string;
+  status?: 'todo' | 'in_progress' | 'blocked' | 'done' | string;
+  priority?: 'low' | 'medium' | 'high' | 'urgent' | string;
+  assignee?: string;
+  due_at?: string;
+}
+
+export interface ChannelCreate {
+  name: string;
+  channel_type?: 'public' | 'private' | 'dm' | string;
+  description?: string | null;
+}
+
+export interface CalendarEventCreate {
+  title: string;
+  starts_at: string;
+  ends_at: string;
+  location?: string | null;
+  provider?: string;
+}
+
+export interface TeamMember {
+  user_id: string;
+  display_name: string;
+  email: string;
+  role: string;
 }

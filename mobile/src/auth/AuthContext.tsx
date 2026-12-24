@@ -2,21 +2,27 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { configureApiAuth } from '@/api/client';
 import { orbynixApi } from '@/api/endpoints';
 import { clearSession, loadSession, saveSession, type StoredSession } from '@/auth/session';
+import type { AuthSessionResponse, ResolvedCard } from '@/types/api';
 
 interface AuthContextValue {
   session: StoredSession | null;
   loading: boolean;
   expiredNotice: string | null;
   signIn: (email: string, password: string) => Promise<void>;
+  signUp: (payload: {
+    email: string;
+    password: string;
+    full_name: string;
+    company_name: string;
+    business_model: string;
+  }) => Promise<void>;
   signOut: (reason?: string) => Promise<void>;
   clearExpiredNotice: () => void;
   refreshProfile: () => Promise<void>;
+  canAccess: (key: string, action?: 'view' | 'create' | 'edit' | 'delete') => boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-
-// Default local session TTL: 24 hours (replaced by JWT `exp` once Supabase Auth is wired)
-const WORKSPACE_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<StoredSession | null>(null);
@@ -29,13 +35,92 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [session]);
 
   const signOut = useCallback(async (reason?: string) => {
+    try {
+      if (sessionRef.current?.accessToken) {
+        await orbynixApi.logout();
+      }
+    } catch {
+      // Ignore upstream errors
+    }
     await clearSession();
     setSession(null);
     sessionRef.current = null;
-    if (reason) {
-      setExpiredNotice(reason);
+    if (reason) setExpiredNotice(reason);
+  }, []);
+
+  const hydrateFromAuthResponse = useCallback(async (auth: AuthSessionResponse) => {
+    const base: StoredSession = {
+      userId: auth.user_id,
+      email: auth.email,
+      displayName: auth.display_name,
+      role: 'owner',
+      isSuperAdmin: auth.is_super_admin,
+      businessModel: 'corporate_office',
+      accessToken: auth.access_token,
+      refreshToken: auth.refresh_token,
+      expiresAt: auth.expires_at ? auth.expires_at * 1000 : Date.now() + auth.expires_in * 1000,
+      allowedCards: [],
+      source: 'jwt',
+    };
+    sessionRef.current = base;
+    await saveSession(base);
+
+    try {
+      const me = await orbynixApi.me();
+      const enriched: StoredSession = {
+        ...base,
+        userId: me.user_id,
+        email: me.email || base.email,
+        displayName: me.display_name,
+        role: me.role,
+        department: me.department,
+        isSuperAdmin: Boolean(me.is_super_admin),
+        companyName: me.company_name,
+        businessModel: me.business_model || 'corporate_office',
+        allowedCards: (me.allowed_cards || []) as ResolvedCard[],
+      };
+      sessionRef.current = enriched;
+      await saveSession(enriched);
+      setSession(enriched);
+      return;
+    } catch {
+      setSession(base);
     }
   }, []);
+
+  const refreshProfile = useCallback(async () => {
+    const current = sessionRef.current;
+    if (!current) return;
+    try {
+      const me = await orbynixApi.me();
+      const updated: StoredSession = {
+        ...current,
+        userId: me.user_id,
+        email: me.email || current.email,
+        displayName: me.display_name,
+        role: me.role,
+        department: me.department,
+        isSuperAdmin: Boolean(me.is_super_admin),
+        companyName: me.company_name,
+        businessModel: me.business_model || current.businessModel,
+        allowedCards: (me.allowed_cards || []) as ResolvedCard[],
+      };
+      sessionRef.current = updated;
+      await saveSession(updated);
+      setSession(updated);
+    } catch {
+      // Try refresh token once if expired
+      if (current.refreshToken) {
+        try {
+          const refreshed = await orbynixApi.refresh(current.refreshToken);
+          await hydrateFromAuthResponse(refreshed);
+          return;
+        } catch {
+          await signOut('Your session has expired. Please sign in again.');
+        }
+      }
+    }
+  }, [hydrateFromAuthResponse, signOut]);
 
   useEffect(() => {
     configureApiAuth({
@@ -49,9 +134,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     loadSession()
-      .then((stored) => {
-        if (!active) return;
-        setSession(stored);
+      .then(async (stored) => {
+        if (!active || !stored) return;
+        sessionRef.current = stored;
+        if (Date.now() >= stored.expiresAt && stored.refreshToken) {
+          try {
+            const refreshed = await orbynixApi.refresh(stored.refreshToken);
+            if (active) await hydrateFromAuthResponse(refreshed);
+            return;
+          } catch {
+            await clearSession();
+            return;
+          }
+        }
+        if (active) {
+          setSession(stored);
+          void refreshProfile();
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -59,79 +158,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [hydrateFromAuthResponse, refreshProfile]);
 
-  // Auto-check session expiry while app stays open
-  useEffect(() => {
-    if (!session) return;
-    const remaining = session.expiresAt - Date.now();
-    if (remaining <= 0) {
-      void signOut('Your session has expired. Please sign in again.');
-      return;
-    }
-    const timer = setTimeout(() => {
-      void signOut('Your session has expired. Please sign in again.');
-    }, Math.min(remaining, 2_147_483_647));
-    return () => clearTimeout(timer);
-  }, [session, signOut]);
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      setExpiredNotice(null);
+      const auth = await orbynixApi.login(email.trim(), password);
+      await hydrateFromAuthResponse(auth);
+    },
+    [hydrateFromAuthResponse],
+  );
 
-  const refreshProfile = useCallback(async () => {
-    const current = sessionRef.current;
-    if (!current) return;
-    try {
-      const me = await orbynixApi.me();
-      const updated: StoredSession = {
-        ...current,
-        userId: me.user_id,
-        displayName: me.display_name,
-        role: me.role,
-      };
-      await saveSession(updated);
-      setSession(updated);
-    } catch {
-      // Keep cached session if offline
-    }
-  }, []);
-
-  const signIn = useCallback(async (email: string, _password: string) => {
-    setExpiredNotice(null);
-    const cleanEmail = email.trim() || 'owner@orbynix.app';
-
-    // TODO: LIVE API — Exchange email/password for a Supabase JWT once production auth endpoint is enabled.
-    // Until then, mirror the website's workspace access flow and enrich with live GET /api/v1/me when reachable.
-    let displayName = cleanEmail.split('@')[0]?.replace(/[._-]/g, ' ') || 'Workspace User';
-    displayName = displayName
-      .split(' ')
-      .filter(Boolean)
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-      .join(' ');
-    let userId = 'orbynix-workspace-user';
-    let role = 'owner';
-
-    try {
-      const me = await orbynixApi.me();
-      userId = me.user_id;
-      displayName = me.display_name;
-      role = me.role;
-    } catch {
-      // Allow entering workspace when API is temporarily offline, mirroring website LoginPage -> '/'
-    }
-
-    const nextSession: StoredSession = {
-      userId,
-      email: cleanEmail,
-      displayName,
-      role,
-      accessToken: null,
-      expiresAt: Date.now() + WORKSPACE_SESSION_TTL_MS,
-      source: 'workspace-config',
-    };
-
-    await saveSession(nextSession);
-    setSession(nextSession);
-  }, []);
+  const signUp = useCallback(
+    async (payload: {
+      email: string;
+      password: string;
+      full_name: string;
+      company_name: string;
+      business_model: string;
+    }) => {
+      setExpiredNotice(null);
+      const auth = await orbynixApi.signup(payload);
+      await hydrateFromAuthResponse(auth);
+    },
+    [hydrateFromAuthResponse],
+  );
 
   const clearExpiredNotice = useCallback(() => setExpiredNotice(null), []);
+
+  const canAccess = useCallback(
+    (key: string, action: 'view' | 'create' | 'edit' | 'delete' = 'view') => {
+      const cards = session?.allowedCards;
+      if (!cards || cards.length === 0) return true;
+      const card = cards.find((c) => c.key === key);
+      if (!card || !card.is_enabled) return false;
+      if (action === 'create') return card.can_create;
+      if (action === 'edit') return card.can_edit;
+      if (action === 'delete') return card.can_delete;
+      return card.can_view;
+    },
+    [session],
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -139,11 +206,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loading,
       expiredNotice,
       signIn,
+      signUp,
       signOut,
       clearExpiredNotice,
       refreshProfile,
+      canAccess,
     }),
-    [session, loading, expiredNotice, signIn, signOut, clearExpiredNotice, refreshProfile],
+    [session, loading, expiredNotice, signIn, signUp, signOut, clearExpiredNotice, refreshProfile, canAccess],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -151,9 +220,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth must be used inside <AuthProvider>');
-  }
+  if (!ctx) throw new Error('useAuth must be used inside <AuthProvider>');
   return ctx;
 }
 

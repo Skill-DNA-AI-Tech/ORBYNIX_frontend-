@@ -99,9 +99,9 @@ export function SettingsScreen() {
             <StatusPill label={session?.role ?? 'member'} tone="blue" />
           </View>
           <View style={[styles.kvRow, { borderBottomWidth: 0 }]}>
-            <Text style={styles.kvKey}>Auth mode</Text>
+            <Text style={styles.kvKey}>Company</Text>
             <Text style={styles.kvValue}>
-              {session?.source === 'jwt' ? 'Supabase JWT' : 'Workspace Config'}
+              {session?.companyName || 'Workspace'} ({(session?.businessModel || 'corporate_office').replace('_', ' ')})
             </Text>
           </View>
         </SectionCard>
@@ -132,7 +132,7 @@ export function SettingsScreen() {
 
           <View style={styles.btnStack}>
             <PrimaryButton
-              label="Check for updates"
+              label="Check for Updated APK"
               loading={checking}
               onPress={() => void handleCheckUpdate()}
             />

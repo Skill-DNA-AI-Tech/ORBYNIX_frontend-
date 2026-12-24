@@ -12,6 +12,8 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { CompositeNavigationProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { orbynixApi } from '@/api/endpoints';
+import { useAuth } from '@/auth/AuthContext';
+import { useSmartPoll } from '@/hooks/useSmartPoll';
 import { API_BASE_URL } from '@/config/env';
 import type { Customer, OverviewResponse, Task } from '@/types/api';
 import type { MainTabParamList, RootStackParamList } from '@/types/navigation';
@@ -99,11 +101,12 @@ export function OverviewScreen() {
     });
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [load]);
+  const { session, refreshProfile } = useAuth();
+  const refreshAll = useCallback(async () => {
+    await Promise.allSettled([load(), refreshProfile()]);
+  }, [load, refreshProfile]);
+
+  useSmartPoll(refreshAll, 15000);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -112,9 +115,12 @@ export function OverviewScreen() {
   }, [load]);
 
   const metrics = state.overview?.metrics ?? {};
-  const revenue =
-    typeof metrics.total_revenue === 'number' ? metrics.total_revenue : null;
-  const profit = typeof metrics.net_profit === 'number' ? metrics.net_profit : null;
+  const activeCustomers =
+    typeof metrics.active_customers === 'number'
+      ? metrics.active_customers
+      : state.customers
+        ? state.customers.filter((c) => c.status === 'active').length
+        : null;
   const openTasks =
     typeof metrics.open_tasks === 'number'
       ? metrics.open_tasks
@@ -128,7 +134,11 @@ export function OverviewScreen() {
         ? state.customers.length
         : null;
   const atRisk =
-    typeof metrics.at_risk_customers === 'number' ? metrics.at_risk_customers : null;
+    typeof metrics.at_risk_customers === 'number'
+      ? metrics.at_risk_customers
+      : state.customers
+        ? state.customers.filter((c) => c.status === 'at_risk').length
+        : null;
 
   return (
     <View style={styles.screen}>
@@ -146,9 +156,9 @@ export function OverviewScreen() {
         showsVerticalScrollIndicator={false}
       >
         <PageHeading
-          eyebrow="Production workspace"
+          eyebrow={`${session?.companyName || 'Production workspace'} · ${session?.isSuperAdmin ? 'SUPER ADMIN' : (session?.role || 'member').replace('_', ' ').toUpperCase()}`}
           title="ORBYNIX operations"
-          description="Live workspace metrics and records from the connected backend."
+          description="Live workspace metrics synced automatically with the website."
           action={
             <PrimaryButton
               label="Open AI assistant  ✦"
@@ -169,53 +179,39 @@ export function OverviewScreen() {
         <View style={styles.kpiGrid}>
           <KpiCard
             style={styles.kpiItem}
-            label="Total revenue"
-            value={formatMoney(revenue)}
-            change={revenue === null ? 'Not set' : 'Live'}
-            note={
-              revenue === null
-                ? 'Not provided by API'
-                : 'From /api/v1/overview'
-            }
+            label="Total customers"
+            value={formatNumber(totalCustomers)}
+            change={totalCustomers === null ? 'Offline' : 'Live'}
+            note="Shared across web & Android"
           />
           <KpiCard
             style={styles.kpiItem}
-            label="Net profit"
-            value={formatMoney(profit)}
-            change={profit === null ? 'Not set' : 'Live'}
-            note={
-              profit === null ? 'Not provided by API' : 'From /api/v1/overview'
-            }
+            label="Active accounts"
+            value={formatNumber(activeCustomers)}
+            change={activeCustomers === null ? 'Offline' : 'Healthy'}
+            note="From /api/v1/overview"
             accent="green"
           />
           <KpiCard
             style={styles.kpiItem}
             label="Open tasks"
             value={formatNumber(openTasks)}
-            change={openTasks === null ? 'Offline' : 'Live'}
-            note={
-              openTasks === null
-                ? 'Waiting for API data'
-                : 'From /api/v1/overview'
-            }
+            change={openTasks === null ? 'Offline' : 'Actionable'}
+            note="Auto-syncs every 15s"
             accent="purple"
           />
           <KpiCard
             style={styles.kpiItem}
-            label="Customers"
-            value={formatNumber(totalCustomers)}
+            label="At-risk"
+            value={formatNumber(atRisk)}
             change={
               atRisk !== null && atRisk > 0
-                ? `${atRisk} at risk`
-                : totalCustomers === null
-                  ? 'Offline'
-                  : 'Live'
+                ? 'Needs review'
+                : atRisk === 0
+                  ? 'Clear'
+                  : 'Offline'
             }
-            note={
-              totalCustomers === null
-                ? 'Waiting for API data'
-                : 'From /api/v1/overview'
-            }
+            note="Flagged in Supabase"
             accent="orange"
           />
         </View>

@@ -14,6 +14,11 @@ type VersionManifest = {
   releaseNotes: string[];
 };
 
+const API_BASE_URL = (
+  process.env.VITE_API_BASE_URL ||
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  ''
+).replace(/\/+$/, '');
 const CONFIGURED_APK_URL = (process.env.NEXT_PUBLIC_APK_DOWNLOAD_URL || '').trim();
 
 export function DownloadClient() {
@@ -23,17 +28,53 @@ export function DownloadClient() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/version.json', { cache: 'no-store', signal: controller.signal })
-      .then((res) => {
-        if (!res.ok) throw new Error(`version.json returned ${res.status}`);
-        return res.json() as Promise<VersionManifest>;
-      })
-      .then((data) => setManifest(data))
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : 'Unable to load release metadata.');
+
+    async function loadRelease() {
+      if (API_BASE_URL) {
+        try {
+          const apiRes = await fetch(`${API_BASE_URL}/api/v1/app-release/latest`, {
+            cache: 'no-store',
+            signal: controller.signal,
+          });
+          if (apiRes.ok) {
+            const data = (await apiRes.json()) as {
+              versionName: string;
+              versionCode: number;
+              minSupportedVersionCode: number;
+              apkUrl: string;
+              sha256: string;
+              fileSizeMb: number;
+              releaseDate: string;
+              releaseNotes: string[];
+            };
+            setManifest({
+              latestVersionName: data.versionName,
+              latestVersionCode: data.versionCode,
+              minSupportedVersionCode: data.minSupportedVersionCode,
+              apkUrl: data.apkUrl,
+              sha256: data.sha256,
+              fileSizeMb: data.fileSizeMb,
+              releaseDate: data.releaseDate,
+              releaseNotes: data.releaseNotes,
+            });
+            return;
+          }
+        } catch {
+          // Fall through to static /version.json
         }
-      });
+      }
+
+      const res = await fetch('/version.json', { cache: 'no-store', signal: controller.signal });
+      if (!res.ok) throw new Error(`version.json returned ${res.status}`);
+      const data = (await res.json()) as VersionManifest;
+      setManifest(data);
+    }
+
+    void loadRelease().catch((cause: unknown) => {
+      if (!controller.signal.aborted) {
+        setError(cause instanceof Error ? cause.message : 'Unable to load release metadata.');
+      }
+    });
     return () => controller.abort();
   }, []);
 

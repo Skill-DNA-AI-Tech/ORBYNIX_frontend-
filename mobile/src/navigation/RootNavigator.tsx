@@ -21,6 +21,7 @@ import { ChannelMessagesScreen } from '@/screens/ChannelMessagesScreen';
 import { CustomersScreen } from '@/screens/CustomersScreen';
 import { TasksScreen } from '@/screens/TasksScreen';
 import { CalendarScreen } from '@/screens/CalendarScreen';
+import { DefectsScreen } from '@/screens/DefectsScreen';
 import { InboxScreen } from '@/screens/InboxScreen';
 import { ModulePlaceholderScreen } from '@/screens/ModulePlaceholderScreen';
 import { SettingsScreen } from '@/screens/SettingsScreen';
@@ -130,6 +131,7 @@ export function RootNavigator() {
             <Stack.Screen name="MainTabs" component={MainTabs} />
             <Stack.Screen name="ChannelMessages" component={ChannelMessagesScreen} />
             <Stack.Screen name="Calendar" component={CalendarScreen} />
+            <Stack.Screen name="Defects" component={DefectsScreen} />
             <Stack.Screen name="Inbox" component={InboxScreen} />
             <Stack.Screen name="ModulePlaceholder" component={ModulePlaceholderScreen} />
             <Stack.Screen name="Settings" component={SettingsScreen} />

@@ -62,7 +62,7 @@ export function UpdateBanner() {
             </Text>
           </Pressable>
           <Pressable onPress={openDownloadPage} style={styles.primaryBtn}>
-            <Text style={styles.primaryText}>Download</Text>
+            <Text style={styles.primaryText}>Update APK (v{manifest.latestVersionName})</Text>
           </Pressable>
           {!isBelowMin ? (
             <Pressable

@@ -15,6 +15,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { orbynixApi } from '@/api/endpoints';
+import { useSmartPoll } from '@/hooks/useSmartPoll';
 import type { Message } from '@/types/api';
 import type { RootStackParamList } from '@/types/navigation';
 import { EmptyState, ErrorBanner, ScreenHeader } from '@/components/Ui';
@@ -35,28 +36,17 @@ export function ChannelMessagesScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      try {
-        setError(null);
-        const payload = await orbynixApi.channelMessages(channelId, signal);
-        if (!signal?.aborted) {
-          setMessages(payload.items);
-        }
-      } catch (err) {
-        if (!signal?.aborted) {
-          setError(err instanceof Error ? err.message : 'Unable to load messages.');
-        }
-      }
-    },
-    [channelId],
-  );
+  const load = useCallback(async () => {
+    try {
+      setError(null);
+      const payload = await orbynixApi.channelMessages(channelId);
+      setMessages(payload.items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load messages.');
+    }
+  }, [channelId]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [load]);
+  useSmartPoll(load, 4000);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

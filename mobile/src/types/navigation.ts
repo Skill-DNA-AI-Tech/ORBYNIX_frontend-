@@ -20,6 +20,7 @@ export type RootStackParamList = {
     description?: string | null;
   };
   Calendar: undefined;
+  Defects: undefined;
   Inbox: undefined;
   ModulePlaceholder: {
     section: ModuleKey;
