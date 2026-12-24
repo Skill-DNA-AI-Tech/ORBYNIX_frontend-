@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native prebuild outputs (generated locally)
+android/
+ios/
+
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+
+# Signing keys & binaries — NEVER commit these
+*.keystore
+*.jks
+*.p12
+*.key
+*.pem
+*.apk
+*.aab
+*.apks
+gradle.properties
+keystore.properties
+upload-keystore.*
+
+# Logs & OS junk
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
