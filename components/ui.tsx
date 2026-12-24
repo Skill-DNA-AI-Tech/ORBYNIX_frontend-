@@ -28,6 +28,7 @@ export function Sidebar() {
     })}</nav>
     <div className="mt-10 px-3 text-[10px] font-bold uppercase tracking-[.2em] text-slate-400">Manage</div>
     <Link href="/settings" className="mt-3 flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-slate-500 hover:bg-slate-50"><span className="grid h-7 w-7 place-items-center rounded-lg bg-slate-100">⚙</span>Settings</Link>
+    <Link href="/download" className="mt-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-400 hover:bg-slate-50 hover:text-electric"><span className="grid h-7 w-7 place-items-center rounded-lg bg-blue-50 text-electric">↓</span>Get Android App</Link>
     <div className="mt-20 rounded-2xl bg-ink p-4 text-white"><div className="mb-3 grid h-8 w-8 place-items-center rounded-lg bg-electric">✦</div><p className="text-sm font-bold">Unlock smarter work</p><p className="mt-1 text-xs leading-5 text-slate-300">Let ORBYNIX automate the busywork.</p><Link href="/ai-assistant" className="mt-4 block rounded-lg bg-white/10 px-3 py-2 text-center text-xs font-bold text-white hover:bg-white/20">Explore AI assistant</Link></div>
   </aside>;
 }

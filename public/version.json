@@ -1,0 +1,15 @@
+{
+  "latestVersionName": "1.0.0",
+  "latestVersionCode": 1,
+  "minSupportedVersionCode": 1,
+  "apkUrl": "",
+  "sha256": "REPLACE_WITH_SHA256_OF_SIGNED_RELEASE_APK",
+  "fileSizeMb": 0,
+  "releaseDate": "2026-12-24",
+  "releaseNotes": [
+    "Initial native Android release (React Native + Expo, no WebView)",
+    "Live Overview, Workspace, Channels, Messages, Customers, Tasks, and Calendar",
+    "Encrypted session storage via Android Keystore (no Google Play Services required)",
+    "In-app update check pointing to /download"
+  ]
+}
