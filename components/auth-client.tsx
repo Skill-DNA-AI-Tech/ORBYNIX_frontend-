@@ -88,11 +88,18 @@ export async function apiFetch<T>(
     headers.set('Authorization', `Bearer ${tokens.access_token}`);
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers,
-    cache: 'no-store',
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
+      cache: 'no-store',
+    });
+  } catch {
+    throw new Error(
+      `Cannot reach API (${API_BASE_URL}). Check that this website URL is listed in Render ORBYNIX_CORS_ORIGINS (no trailing slash) and the backend is running.`,
+    );
+  }
 
   if (res.status === 401 && retry && tokens?.refresh_token && !path.startsWith('/api/v1/auth/')) {
     const refreshRes = await fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {
