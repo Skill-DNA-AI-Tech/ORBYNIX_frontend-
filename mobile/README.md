@@ -113,6 +113,10 @@ npx expo run:android
    - Deploy `ORBYNIX_frontend-`. Set `NEXT_PUBLIC_APK_DOWNLOAD_URL` in Cloudflare env vars if you prefer overriding `apkUrl` via environment variable.
    - Increment `APP_VERSION` and `ANDROID_VERSION_CODE` in `mobile/app.config.ts` on every subsequent release so `UpdateBanner` triggers properly.
 
+## Automated GitHub Actions APK Build
+
+Every push to `main` under `mobile/**` (or manual run under **Actions → Build & Publish Android APK**) builds `orbynix-v<version>-b<code>.apk`, publishes it to GitHub Releases, and updates `public/version.json` with its direct HTTPS URL and SHA-256 checksum automatically.
+
 ## EAS APK Alternative (No Google Play Required)
 
 `eas.json` is preconfigured with `"android": { "buildType": "apk" }` for `development`, `preview`, and `production`:

@@ -19,6 +19,8 @@ const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ||
   ''
 ).replace(/\/+$/, '');
+const RELEASES_FALLBACK_URL =
+  'https://github.com/Skill-DNA-AI-Tech/ORBYNIX_frontend-/releases/latest';
 const CONFIGURED_APK_URL = (process.env.NEXT_PUBLIC_APK_DOWNLOAD_URL || '').trim();
 
 export function DownloadClient() {
@@ -78,7 +80,9 @@ export function DownloadClient() {
     return () => controller.abort();
   }, []);
 
-  const downloadUrl = CONFIGURED_APK_URL || manifest?.apkUrl?.trim() || '';
+  const directApkUrl = CONFIGURED_APK_URL || manifest?.apkUrl?.trim() || '';
+  const downloadUrl = directApkUrl || RELEASES_FALLBACK_URL;
+  const isFallbackLink = !directApkUrl;
   const hasChecksum = Boolean(
     manifest?.sha256 && !manifest.sha256.startsWith('REPLACE_WITH_'),
   );
@@ -121,19 +125,14 @@ export function DownloadClient() {
             </div>
           </div>
 
-          {downloadUrl ? (
-            <a
-              href={downloadUrl}
-              rel="noopener noreferrer"
-              className="inline-flex w-fit items-center justify-center rounded-xl bg-electric px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-900/40 transition hover:brightness-110"
-            >
-              Download ORBYNIX APK
-            </a>
-          ) : (
-            <span className="inline-flex w-fit items-center rounded-xl border border-white/20 bg-white/10 px-5 py-3 text-xs font-bold text-slate-200">
-              APK URL not configured yet
-            </span>
-          )}
+          <a
+            href={downloadUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex w-fit items-center justify-center rounded-xl bg-electric px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-900/40 transition hover:brightness-110"
+          >
+            Download ORBYNIX APK
+          </a>
         </div>
 
         <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -176,9 +175,13 @@ export function DownloadClient() {
         </div>
       )}
 
-      {!downloadUrl && (
+      {isFallbackLink && (
         <div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50 p-5 text-sm leading-6 text-blue-900">
-          Set <code className="rounded bg-white px-1.5 py-0.5 text-xs font-bold">NEXT_PUBLIC_APK_DOWNLOAD_URL</code> (Cloudflare R2, Supabase Storage, or CDN URL) or populate <code className="rounded bg-white px-1.5 py-0.5 text-xs font-bold">apkUrl</code> inside <code className="rounded bg-white px-1.5 py-0.5 text-xs font-bold">public/version.json</code> after uploading your signed APK.
+          Direct APK URL is being prepared by GitHub Actions (takes ~8–12 min on first build). The button above opens{' '}
+          <a href={RELEASES_FALLBACK_URL} target="_blank" rel="noopener noreferrer" className="font-bold underline">
+            GitHub Releases
+          </a>{' '}
+          until <code className="rounded bg-white px-1.5 py-0.5 text-xs font-bold">public/version.json</code> updates automatically — or publish a URL in <code className="rounded bg-white px-1.5 py-0.5 text-xs font-bold">/super-admin</code> → APK Releases.
         </div>
       )}
 
