@@ -119,6 +119,14 @@ export function Sidebar() {
       <div className="mt-8 px-3 text-[10px] font-bold uppercase tracking-[.2em] text-slate-400">
         Manage
       </div>
+      <Link
+        href="/team"
+        className={`mt-2 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+          pathname.startsWith('/team') ? 'bg-blue-50 text-electric' : 'text-slate-500 hover:bg-slate-50'
+        }`}
+      >
+        <span className="grid h-7 w-7 place-items-center rounded-lg bg-slate-100">♙</span>Team
+      </Link>
       {profile?.is_super_admin && (
         <Link
           href="/super-admin"

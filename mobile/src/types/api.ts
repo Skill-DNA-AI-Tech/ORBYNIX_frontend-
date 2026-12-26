@@ -230,8 +230,27 @@ export interface CalendarEventCreate {
 }
 
 export interface TeamMember {
+  id?: string | null;
   user_id: string;
   display_name: string;
   email: string;
   role: string;
+  department?: string | null;
+  status?: string;
+}
+
+export interface TeamMemberInviteRequest {
+  email: string;
+  full_name: string;
+  role: 'company_admin' | 'manager' | 'developer' | 'tester' | 'member';
+  department?: string | null;
+  temporary_password?: string | null;
+  redirect_to?: string | null;
+}
+
+export interface TeamMemberUpdateRequest {
+  full_name?: string;
+  role?: 'company_admin' | 'manager' | 'developer' | 'tester' | 'member';
+  department?: string | null;
+  status?: 'active' | 'invited' | 'disabled';
 }

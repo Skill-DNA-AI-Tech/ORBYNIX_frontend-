@@ -81,7 +81,13 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <p className="mt-6 text-center text-xs text-slate-500">
+          <p className="mt-4 text-center text-xs">
+            <Link href="/forgot-password" className="font-semibold text-slate-400 hover:text-electric">
+              Forgot password?
+            </Link>
+          </p>
+
+          <p className="mt-4 text-center text-xs text-slate-500">
             New company?{' '}
             <Link href="/signup" className="font-bold text-electric hover:underline">
               Create workspace

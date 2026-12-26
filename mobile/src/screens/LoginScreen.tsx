@@ -12,27 +12,36 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/auth/AuthContext';
+import { orbynixApi } from '@/api/endpoints';
 import { Logo } from '@/components/Logo';
 import { PrimaryButton } from '@/components/Ui';
-import { APP_VERSION_CODE, APP_VERSION_NAME, DOWNLOAD_PAGE_URL } from '@/config/env';
+import { APP_VERSION_CODE, APP_VERSION_NAME, DOWNLOAD_PAGE_URL, SITE_URL } from '@/config/env';
 import { colors, radii, spacing } from '@/theme/tokens';
 
 export function LoginScreen() {
   const { signIn, signUp, expiredNotice, clearExpiredNotice } = useAuth();
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>('login');
   const [fullName, setFullName] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async () => {
     clearExpiredNotice();
     setError(null);
+    setInfoMsg(null);
     setSubmitting(true);
     try {
-      if (mode === 'signup') {
+      if (mode === 'forgot') {
+        const res = await orbynixApi.forgotPassword(
+          email.trim().toLowerCase(),
+          SITE_URL ? `${SITE_URL}/reset-password` : null,
+        );
+        setInfoMsg(res.message);
+      } else if (mode === 'signup') {
         await signUp({
           email,
           password,
@@ -59,13 +68,22 @@ export function LoginScreen() {
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.title}>{mode === 'login' ? 'Welcome back' : 'Create workspace'}</Text>
+            <Text style={styles.title}>
+              {mode === 'login' ? 'Welcome back' : mode === 'signup' ? 'Create workspace' : 'Reset password'}
+            </Text>
             <Text style={styles.subtitle}>
               {mode === 'login'
                 ? 'Sign in with your Supabase Auth workspace account.'
-                : 'Register your Corporate Office workspace as Owner.'}
+                : mode === 'signup'
+                  ? 'Register your Corporate Office workspace as Owner.'
+                  : 'Enter your work email to receive a reset link.'}
             </Text>
 
+            {infoMsg ? (
+              <View style={styles.infoBox}>
+                <Text style={styles.infoText}>{infoMsg}</Text>
+              </View>
+            ) : null}
             {expiredNotice ? (
               <View style={styles.errorBox}>
                 <Text style={styles.errorText}>{expiredNotice}</Text>
@@ -117,33 +135,55 @@ export function LoginScreen() {
                 />
               </View>
 
-              <View>
-                <Text style={styles.label}>Password</Text>
-                <TextInput
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder="••••••••"
-                  placeholderTextColor={colors.textMuted}
-                  secureTextEntry
-                  autoComplete="password"
-                  style={styles.input}
-                />
-              </View>
+              {mode !== 'forgot' ? (
+                <View>
+                  <Text style={styles.label}>Password</Text>
+                  <TextInput
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="••••••••"
+                    placeholderTextColor={colors.textMuted}
+                    secureTextEntry
+                    autoComplete="password"
+                    style={styles.input}
+                  />
+                </View>
+              ) : null}
 
               <PrimaryButton
-                label={mode === 'login' ? 'Sign in to workspace' : 'Create company workspace'}
+                label={
+                  mode === 'login'
+                    ? 'Sign in to workspace'
+                    : mode === 'signup'
+                      ? 'Create company workspace'
+                      : 'Send reset link'
+                }
                 onPress={() => void handleSubmit()}
                 loading={submitting}
                 style={{ marginTop: 6 }}
               />
             </View>
 
+            {mode === 'login' ? (
+              <Pressable
+                onPress={() => {
+                  setError(null);
+                  setInfoMsg(null);
+                  setMode('forgot');
+                }}
+                style={{ marginTop: spacing.md, alignItems: 'center' }}
+              >
+                <Text style={styles.forgotText}>Forgot password?</Text>
+              </Pressable>
+            ) : null}
+
             <Pressable
               onPress={() => {
                 setError(null);
+                setInfoMsg(null);
                 setMode((m) => (m === 'login' ? 'signup' : 'login'));
               }}
-              style={{ marginTop: spacing.base, alignItems: 'center' }}
+              style={{ marginTop: spacing.md, alignItems: 'center' }}
             >
               <Text style={styles.switchText}>
                 {mode === 'login' ? 'New company? Create workspace' : 'Already have an account? Sign in'}
@@ -174,11 +214,14 @@ const styles = StyleSheet.create({
   card: { backgroundColor: colors.surface, borderRadius: radii.xxl, padding: spacing.xl },
   title: { fontSize: 24, fontWeight: '900', color: colors.ink, letterSpacing: -0.4 },
   subtitle: { marginTop: 6, fontSize: 13, color: colors.textMuted },
+  infoBox: { marginTop: spacing.base, borderRadius: radii.lg, borderWidth: 1, borderColor: '#a7f3d0', backgroundColor: colors.greenSoft, padding: 12 },
+  infoText: { fontSize: 12, fontWeight: '700', color: colors.greenText },
   errorBox: { marginTop: spacing.base, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.orangeBorder, backgroundColor: colors.orangeSoft, padding: 12 },
   errorText: { fontSize: 12, fontWeight: '700', color: colors.orangeDark },
   form: { marginTop: spacing.lg, gap: spacing.md },
   label: { fontSize: 12, fontWeight: '700', color: colors.textBody, marginBottom: 6 },
   input: { borderWidth: 1, borderColor: colors.border, borderRadius: radii.lg, paddingHorizontal: 14, paddingVertical: 11, fontSize: 14, color: colors.ink },
+  forgotText: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
   switchText: { fontSize: 12, fontWeight: '700', color: colors.electric },
   footer: { marginTop: spacing.xl, alignItems: 'center', gap: 8 },
   versionText: { fontSize: 11, fontWeight: '600', color: colors.textOnDarkMuted },

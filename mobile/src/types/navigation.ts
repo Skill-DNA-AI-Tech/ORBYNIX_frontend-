@@ -21,6 +21,7 @@ export type RootStackParamList = {
   };
   Calendar: undefined;
   Defects: undefined;
+  Team: undefined;
   Inbox: undefined;
   ModulePlaceholder: {
     section: ModuleKey;

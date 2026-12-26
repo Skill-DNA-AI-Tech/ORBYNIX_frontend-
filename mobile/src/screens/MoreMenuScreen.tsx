@@ -33,6 +33,13 @@ export function MoreMenuScreen() {
       onPress: () => navigation.navigate('Defects'),
     },
     {
+      key: 'team_members',
+      label: 'Team Members',
+      subtitle: 'Invite teammates & assign corporate roles',
+      icon: <UsersIcon color={colors.electric} size={18} />,
+      onPress: () => navigation.navigate('Team'),
+    },
+    {
       key: 'calendar',
       label: 'Calendar',
       subtitle: 'Shared team events',

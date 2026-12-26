@@ -23,6 +23,8 @@ import type {
   TaskCreate,
   TaskUpdate,
   TeamMember,
+  TeamMemberInviteRequest,
+  TeamMemberUpdateRequest,
   VersionManifest,
   Workspace,
 } from '@/types/api';
@@ -56,6 +58,12 @@ export const orbynixApi = {
 
   logout: () => apiRequest<void>('/api/v1/auth/logout', { method: 'POST' }),
 
+  forgotPassword: (email: string, redirect_to?: string | null) =>
+    apiRequest<{ message: string }>('/api/v1/auth/forgot-password', {
+      method: 'POST',
+      body: { email, redirect_to: redirect_to || null },
+    }),
+
   overview: (signal?: AbortSignal) => apiRequest<OverviewResponse>('/api/v1/overview', { signal }),
 
   customers: (signal?: AbortSignal) =>
@@ -87,6 +95,17 @@ export const orbynixApi = {
   me: (signal?: AbortSignal) => apiRequest<MeResponse>('/api/v1/me', { signal }),
   members: (signal?: AbortSignal) =>
     apiRequest<CollectionResponse<TeamMember>>('/api/v1/members', { signal }),
+  inviteMember: (payload: TeamMemberInviteRequest) =>
+    apiRequest<TeamMember>('/api/v1/members', { method: 'POST', body: payload }),
+  updateMember: (memberId: string, payload: TeamMemberUpdateRequest) =>
+    apiRequest<TeamMember>(`/api/v1/members/${encodeURIComponent(memberId)}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+  deleteMember: (memberId: string) =>
+    apiRequest<void>(`/api/v1/members/${encodeURIComponent(memberId)}`, {
+      method: 'DELETE',
+    }),
   workspace: (signal?: AbortSignal) => apiRequest<Workspace>('/api/v1/workspace', { signal }),
 
   channels: (signal?: AbortSignal) =>
