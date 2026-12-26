@@ -1,0 +1,183 @@
+name: Build & Publish Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'mobile/**'
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Read app version metadata
+        id: meta
+        working-directory: mobile
+        run: |
+          node -e "
+            const fs = require('fs');
+            const cfg = fs.readFileSync('app.config.ts', 'utf8');
+            const nameMatch = cfg.match(/APP_VERSION\s*=\s*'([^']+)'/);
+            const codeMatch = cfg.match(/ANDROID_VERSION_CODE\s*=\s*(\d+)/);
+            const versionName = nameMatch ? nameMatch[1] : '1.0.0';
+            const versionCode = codeMatch ? codeMatch[1] : '1';
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version_name=' + versionName + '\n');
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version_code=' + versionCode + '\n');
+          "
+
+      - name: Generate native Android project (Expo prebuild)
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_BASE_URL: ${{ secrets.EXPO_PUBLIC_API_BASE_URL || vars.EXPO_PUBLIC_API_BASE_URL || 'https://orbynix-backend.onrender.com' }}
+          EXPO_PUBLIC_SITE_URL: ${{ secrets.EXPO_PUBLIC_SITE_URL || vars.EXPO_PUBLIC_SITE_URL || '' }}
+        run: npx expo prebuild --platform android --non-interactive
+
+      - name: Configure release keystore (if secrets provided)
+        id: signing
+        working-directory: mobile/android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/orbynix-release.keystore"
+            cat <<EOF >> gradle.properties
+          ORBYNIX_UPLOAD_STORE_FILE=$RUNNER_TEMP/orbynix-release.keystore
+          ORBYNIX_UPLOAD_STORE_PASSWORD=$KEYSTORE_PASS
+          ORBYNIX_UPLOAD_KEY_ALIAS=$KEY_ALIAS
+          ORBYNIX_UPLOAD_KEY_PASSWORD=$KEY_PASS
+          EOF
+            python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle")
+          txt = p.read_text()
+          release_cfg = """        release {
+            if (project.hasProperty('ORBYNIX_UPLOAD_STORE_FILE')) {
+                storeFile file(ORBYNIX_UPLOAD_STORE_FILE)
+                storePassword ORBYNIX_UPLOAD_STORE_PASSWORD
+                keyAlias ORBYNIX_UPLOAD_KEY_ALIAS
+                keyPassword ORBYNIX_UPLOAD_KEY_PASSWORD
+            }
+        }
+"""
+          txt = txt.replace("signingConfigs {\n", "signingConfigs {\n" + release_cfg, 1)
+          bt_parts = txt.split("buildTypes {", 1)
+          if len(bt_parts) == 2:
+              rel_parts = bt_parts[1].split("release {", 1)
+              if len(rel_parts) == 2:
+                  rel_parts[1] = rel_parts[1].replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release", 1)
+                  bt_parts[1] = "release {".join(rel_parts)
+              txt = "buildTypes {".join(bt_parts)
+          p.write_text(txt)
+          PY
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secrets not set — building tester APK with Expo default debug signing."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Android APK (assembleRelease)
+        working-directory: mobile/android
+        env:
+          EXPO_PUBLIC_API_BASE_URL: ${{ secrets.EXPO_PUBLIC_API_BASE_URL || vars.EXPO_PUBLIC_API_BASE_URL || 'https://orbynix-backend.onrender.com' }}
+          EXPO_PUBLIC_SITE_URL: ${{ secrets.EXPO_PUBLIC_SITE_URL || vars.EXPO_PUBLIC_SITE_URL || '' }}
+          NODE_ENV: production
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Package APK & compute SHA-256
+        id: pkg
+        run: |
+          VERSION_NAME="${{ steps.meta.outputs.version_name }}"
+          VERSION_CODE="${{ steps.meta.outputs.version_code }}"
+          APK_NAME="orbynix-v${VERSION_NAME}-b${VERSION_CODE}.apk"
+          TAG="apk-v${VERSION_NAME}-b${VERSION_CODE}"
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/$APK_NAME"
+          SHA256=$(sha256sum "$RUNNER_TEMP/$APK_NAME" | awk '{print $1}')
+          SIZE_MB=$(python3 -c "import os; print(round(os.path.getsize('$RUNNER_TEMP/$APK_NAME') / (1024*1024), 1))")
+          RELEASE_DATE=$(date -u +%Y-%m-%d)
+          APK_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${APK_NAME}"
+          echo "apk_path=$RUNNER_TEMP/$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
+          echo "release_date=$RELEASE_DATE" >> "$GITHUB_OUTPUT"
+          echo "apk_url=$APK_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Publish APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.pkg.outputs.tag }}
+          name: ORBYNIX Android v${{ steps.meta.outputs.version_name }} (build ${{ steps.meta.outputs.version_code }})
+          body: |
+            Direct Android APK release (no Google Play required).
+            - **SHA-256:** `${{ steps.pkg.outputs.sha256 }}`
+            - **Size:** ${{ steps.pkg.outputs.size_mb }} MB
+            - **Release signed:** ${{ steps.signing.outputs.signed }}
+          files: ${{ steps.pkg.outputs.apk_path }}
+          make_latest: true
+
+      - name: Update public/version.json with live APK link & SHA-256
+        run: |
+          python3 - <<PY
+          import json
+          from pathlib import Path
+          p = Path("public/version.json")
+          data = json.loads(p.read_text()) if p.exists() else {}
+          data["latestVersionName"] = "${{ steps.meta.outputs.version_name }}"
+          data["latestVersionCode"] = int("${{ steps.meta.outputs.version_code }}")
+          data["minSupportedVersionCode"] = data.get("minSupportedVersionCode", 1)
+          data["apkUrl"] = "${{ steps.pkg.outputs.apk_url }}"
+          data["sha256"] = "${{ steps.pkg.outputs.sha256 }}"
+          data["fileSizeMb"] = float("${{ steps.pkg.outputs.size_mb }}")
+          data["releaseDate"] = "${{ steps.pkg.outputs.release_date }}"
+          p.write_text(json.dumps(data, indent=2) + "\n")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/version.json
+          if git diff --cached --quiet; then
+            echo "public/version.json unchanged."
+          else
+            git commit -m "chore(release): update version.json for APK v${{ steps.meta.outputs.version_name }} (b${{ steps.meta.outputs.version_code }}) [skip ci]"
+            git push origin HEAD:main
+          fi
