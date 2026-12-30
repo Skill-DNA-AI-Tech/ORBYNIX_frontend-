@@ -1,15 +1,21 @@
 {
+  "version": "1.0.0",
+  "versionCode": 1,
   "latestVersionName": "1.0.0",
   "latestVersionCode": 1,
   "minSupportedVersionCode": 1,
+  "environment": "production",
+  "gitCommit": "",
   "apkUrl": "",
   "sha256": "REPLACE_WITH_SHA256_OF_SIGNED_RELEASE_APK",
   "fileSizeMb": 0,
-  "releaseDate": "2026-12-24",
+  "releaseDate": "2026-12-30",
+  "releasedAt": "2026-12-30T00:00:00Z",
   "releaseNotes": [
-    "Initial native Android release (React Native + Expo, no WebView)",
-    "Live Overview, Workspace, Channels, Messages, Customers, Tasks, and Calendar",
-    "Encrypted session storage via Android Keystore (no Google Play Services required)",
-    "In-app update check pointing to /download"
+    "Strict Web <-> Android parity with fail-closed RBAC and dynamic enabled modules",
+    "Chunked Android Keystore session storage (safe below 2,048-byte SecureStore limit)",
+    "Live Overview deep-links, Message -> Task/Defect/Event cross-links, Task Board view, Global Search, and Unified Inbox",
+    "Exact backend defect status transition rules synced across Web and Android",
+    "In-app update banner with minSupportedVersionCode gating and Clear Local Cache & Sync Now"
   ]
 }

@@ -4,13 +4,18 @@ import { useEffect, useState } from 'react';
 import { SectionCard } from '@/components/ui';
 
 type VersionManifest = {
+  version?: string;
+  versionCode?: number;
   latestVersionName: string;
   latestVersionCode: number;
   minSupportedVersionCode: number;
+  environment?: string;
+  gitCommit?: string;
   apkUrl: string;
   sha256: string;
   fileSizeMb: number;
   releaseDate: string;
+  releasedAt?: string;
   releaseNotes: string[];
 };
 
@@ -166,6 +171,24 @@ export function DownloadClient() {
             </p>
             <p className="mt-2 text-lg font-black">{fileSizeLabel}</p>
           </div>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2 text-[11px] font-semibold text-slate-300">
+          <span className="rounded-full bg-white/10 px-3 py-1">
+            Env: <span className="text-white uppercase">{manifest?.environment || 'production'}</span>
+          </span>
+          <span className="rounded-full bg-white/10 px-3 py-1">
+            Min supported build: <span className="text-white">{manifest?.minSupportedVersionCode ?? 1}</span>
+          </span>
+          {manifest?.gitCommit ? (
+            <span className="rounded-full bg-white/10 px-3 py-1 font-mono">
+              commit {manifest.gitCommit.slice(0, 7)}
+            </span>
+          ) : null}
+          {API_BASE_URL ? (
+            <span className="rounded-full bg-white/10 px-3 py-1">
+              API: <span className="text-white">{API_BASE_URL}</span>
+            </span>
+          ) : null}
         </div>
       </div>
 

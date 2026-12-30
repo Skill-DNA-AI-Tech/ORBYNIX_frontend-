@@ -17,7 +17,7 @@ export interface HealthResponse {
 export interface Customer {
   id: string;
   name: string;
-  status: 'active' | 'at_risk' | 'inactive' | string;
+  status: 'lead' | 'qualified' | 'active' | 'at_risk' | 'churned' | 'inactive' | string;
   industry: string;
   health_score: number;
 }
@@ -29,6 +29,31 @@ export interface Task {
   priority: 'low' | 'medium' | 'high' | 'urgent' | string;
   assignee: string;
   due_at: string;
+}
+
+export interface ActionableFocusItem {
+  id: string;
+  kind: 'task' | 'defect' | 'event' | 'crm' | string;
+  title: string;
+  subtitle: string;
+  href: string;
+}
+
+export interface ActionableOverviewResponse {
+  metrics: {
+    customers?: number;
+    active_customers?: number;
+    at_risk_customers?: number;
+    open_tasks?: number;
+    my_open_tasks?: number;
+    overdue_items?: number;
+    active_defects?: number;
+    todays_meetings?: number;
+    unread_notifications?: number;
+    [key: string]: number | undefined;
+  };
+  focus: string[];
+  focus_items: ActionableFocusItem[];
 }
 
 export interface OverviewResponse {
@@ -107,13 +132,24 @@ export interface DefectCreate {
   severity?: 'low' | 'medium' | 'high' | 'critical';
   assignee_name?: string | null;
   repro_steps?: string | null;
+  expected_behavior?: string | null;
+  actual_behavior?: string | null;
   environment?: string | null;
+  linked_channel_id?: string | null;
+  project_id?: string | null;
+  customer_id?: string | null;
+  source_message_id?: string | null;
+  target_date?: string | null;
 }
 
 export interface DefectUpdate {
+  title?: string;
+  description?: string;
   status?: string;
   severity?: string;
   assignee_name?: string | null;
+  repro_steps?: string | null;
+  environment?: string | null;
 }
 
 export interface CollectionResponse<T> {
@@ -172,6 +208,9 @@ export interface VersionManifest {
   sha256: string;
   fileSizeMb: number;
   releaseDate: string;
+  releasedAt?: string;
+  environment?: string;
+  gitCommit?: string;
   releaseNotes: string[];
 }
 
@@ -188,31 +227,47 @@ export interface ApiErrorEnvelope {
 export interface CustomerCreate {
   name: string;
   industry?: string;
-  status?: 'active' | 'at_risk' | 'inactive' | string;
+  status?: 'lead' | 'qualified' | 'active' | 'at_risk' | 'churned' | 'inactive' | string;
   health_score?: number;
+  next_follow_up_at?: string | null;
+  annual_value?: number;
 }
 
 export interface CustomerUpdate {
   name?: string;
   industry?: string;
-  status?: 'active' | 'at_risk' | 'inactive' | string;
+  status?: 'lead' | 'qualified' | 'active' | 'at_risk' | 'churned' | 'inactive' | string;
   health_score?: number;
+  next_follow_up_at?: string | null;
+  annual_value?: number;
 }
 
 export interface TaskCreate {
   title: string;
+  description?: string;
   status?: 'todo' | 'in_progress' | 'blocked' | 'done' | string;
   priority?: 'low' | 'medium' | 'high' | 'urgent' | string;
   assignee: string;
   due_at: string;
+  project_id?: string | null;
+  customer_id?: string | null;
+  channel_id?: string | null;
+  source_message_id?: string | null;
+  labels?: string[];
+  estimate_hours?: number | null;
 }
 
 export interface TaskUpdate {
   title?: string;
+  description?: string;
   status?: 'todo' | 'in_progress' | 'blocked' | 'done' | string;
   priority?: 'low' | 'medium' | 'high' | 'urgent' | string;
   assignee?: string;
   due_at?: string;
+  project_id?: string | null;
+  customer_id?: string | null;
+  labels?: string[];
+  position?: number;
 }
 
 export interface ChannelCreate {

@@ -329,3 +329,71 @@ export function UsersIcon({ color, size = 20 }: IconProps) {
     </View>
   );
 }
+
+export function SearchIcon({ color, size = 18 }: IconProps) {
+  const circle = size * 0.62;
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <View
+        style={{
+          width: circle,
+          height: circle,
+          borderRadius: circle / 2,
+          borderWidth: 1.9,
+          borderColor: color,
+          marginRight: size * 0.16,
+          marginBottom: size * 0.16,
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          right: size * 0.12,
+          bottom: size * 0.14,
+          width: size * 0.34,
+          height: 2,
+          borderRadius: 1,
+          backgroundColor: color,
+          transform: [{ rotate: '45deg' }],
+        }}
+      />
+    </View>
+  );
+}
+
+export function BellIcon({ color, size = 18 }: IconProps) {
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <View
+        style={{
+          width: size * 0.62,
+          height: size * 0.56,
+          borderTopLeftRadius: size * 0.31,
+          borderTopRightRadius: size * 0.31,
+          borderWidth: 1.8,
+          borderColor: color,
+          borderBottomWidth: 2,
+        }}
+      />
+      <View
+        style={{
+          width: size * 0.82,
+          height: 2,
+          borderRadius: 1,
+          backgroundColor: color,
+          marginTop: -1,
+        }}
+      />
+      <View
+        style={{
+          width: size * 0.22,
+          height: size * 0.16,
+          borderBottomLeftRadius: size * 0.11,
+          borderBottomRightRadius: size * 0.11,
+          backgroundColor: color,
+          marginTop: 1,
+        }}
+      />
+    </View>
+  );
+}

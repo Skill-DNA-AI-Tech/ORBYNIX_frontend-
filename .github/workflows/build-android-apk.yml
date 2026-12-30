@@ -74,6 +74,8 @@ jobs:
         env:
           EXPO_PUBLIC_API_BASE_URL: ${{ secrets.EXPO_PUBLIC_API_BASE_URL || vars.EXPO_PUBLIC_API_BASE_URL || 'https://orbynix-backend.onrender.com' }}
           EXPO_PUBLIC_SITE_URL: ${{ secrets.EXPO_PUBLIC_SITE_URL || vars.EXPO_PUBLIC_SITE_URL || '' }}
+          EXPO_PUBLIC_APP_ENV: production
+          EXPO_PUBLIC_GIT_COMMIT: ${{ github.sha }}
         run: npx expo prebuild --platform android --non-interactive
 
       - name: Configure release keystore (if secrets provided)
@@ -105,6 +107,8 @@ jobs:
         env:
           EXPO_PUBLIC_API_BASE_URL: ${{ secrets.EXPO_PUBLIC_API_BASE_URL || vars.EXPO_PUBLIC_API_BASE_URL || 'https://orbynix-backend.onrender.com' }}
           EXPO_PUBLIC_SITE_URL: ${{ secrets.EXPO_PUBLIC_SITE_URL || vars.EXPO_PUBLIC_SITE_URL || '' }}
+          EXPO_PUBLIC_APP_ENV: production
+          EXPO_PUBLIC_GIT_COMMIT: ${{ github.sha }}
           NODE_ENV: production
         run: |
           chmod +x gradlew
@@ -151,8 +155,10 @@ jobs:
           APK_SHA256: ${{ steps.pkg.outputs.sha256 }}
           APK_SIZE_MB: ${{ steps.pkg.outputs.size_mb }}
           RELEASE_DATE: ${{ steps.pkg.outputs.release_date }}
+          GIT_COMMIT: ${{ github.sha }}
         run: |
-          python3 -c 'import json, os, pathlib; p = pathlib.Path("public/version.json"); d = json.loads(p.read_text()) if p.exists() else {}; d.update({"latestVersionName": os.environ["VERSION_NAME"], "latestVersionCode": int(os.environ["VERSION_CODE"]), "minSupportedVersionCode": d.get("minSupportedVersionCode", 1), "apkUrl": os.environ["APK_URL"], "sha256": os.environ["APK_SHA256"], "fileSizeMb": float(os.environ["APK_SIZE_MB"]), "releaseDate": os.environ["RELEASE_DATE"]}); p.write_text(json.dumps(d, indent=2) + "\n")'
+          RELEASED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          RELEASED_AT="$RELEASED_AT" python3 -c 'import json, os, pathlib; p = pathlib.Path("public/version.json"); d = json.loads(p.read_text()) if p.exists() else {}; d.update({"version": os.environ["VERSION_NAME"], "versionCode": int(os.environ["VERSION_CODE"]), "latestVersionName": os.environ["VERSION_NAME"], "latestVersionCode": int(os.environ["VERSION_CODE"]), "minSupportedVersionCode": d.get("minSupportedVersionCode", 1), "environment": "production", "gitCommit": os.environ["GIT_COMMIT"][:7], "apkUrl": os.environ["APK_URL"], "sha256": os.environ["APK_SHA256"], "fileSizeMb": float(os.environ["APK_SIZE_MB"]), "releaseDate": os.environ["RELEASE_DATE"], "releasedAt": os.environ["RELEASED_AT"]}); p.write_text(json.dumps(d, indent=2) + "\n")'
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add public/version.json

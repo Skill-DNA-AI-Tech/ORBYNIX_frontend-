@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { fetchVersionManifest } from '@/api/endpoints';
-import { APP_VERSION_CODE, APP_VERSION_NAME, DOWNLOAD_PAGE_URL } from '@/config/env';
+import { APP_ENV, APP_VERSION_CODE, APP_VERSION_NAME, DOWNLOAD_PAGE_URL } from '@/config/env';
 import type { VersionManifest } from '@/types/api';
 import { colors, radii, spacing } from '@/theme/tokens';
 
 /**
- * Non-blocking launch update checker.
- * Fetches `${EXPO_PUBLIC_SITE_URL}/version.json` and prompts testers to open
- * `/download` in the system browser when a newer APK build is available.
- * Never requests REQUEST_INSTALL_PACKAGES or installs APKs inside the app.
+ * Launch update checker comparing installed versionCode against live release metadata
+ * (/api/v1/app-release/latest with fallback to /version.json).
+ * - When latestVersionCode > installed: shows dismissible update banner.
+ * - When installed < minSupportedVersionCode: shows blocking update modal.
+ * Hands off safely to system browser (/download) — never requests REQUEST_INSTALL_PACKAGES.
  */
 export function UpdateBanner() {
   const [manifest, setManifest] = useState<VersionManifest | null>(null);
@@ -26,11 +27,14 @@ export function UpdateBanner() {
     return () => controller.abort();
   }, []);
 
-  if (!manifest || dismissed || manifest.latestVersionCode <= APP_VERSION_CODE) {
+  if (!manifest || manifest.latestVersionCode <= APP_VERSION_CODE) {
     return null;
   }
 
   const isBelowMin = APP_VERSION_CODE < manifest.minSupportedVersionCode;
+  if (dismissed && !isBelowMin) {
+    return null;
+  }
 
   const openDownloadPage = () => {
     const targetUrl = DOWNLOAD_PAGE_URL || manifest.apkUrl;
@@ -39,32 +43,28 @@ export function UpdateBanner() {
     }
   };
 
+  const showModal = isBelowMin || detailsOpen;
+
   return (
     <>
-      <View style={[styles.banner, isBelowMin && styles.bannerUrgent]}>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.title, isBelowMin && { color: colors.textOnDark }]}>
-            {isBelowMin ? 'Update recommended' : 'New version available'} · v
-            {manifest.latestVersionName}
-          </Text>
-          <Text style={[styles.sub, isBelowMin && { color: colors.textOnDarkMuted }]}>
-            Installed: v{APP_VERSION_NAME} ({APP_VERSION_CODE}) → Latest build (
-            {manifest.latestVersionCode})
-          </Text>
-        </View>
-        <View style={styles.actions}>
-          <Pressable
-            onPress={() => setDetailsOpen(true)}
-            style={[styles.secondaryBtn, isBelowMin && { borderColor: 'rgba(255,255,255,0.28)' }]}
-          >
-            <Text style={[styles.secondaryText, isBelowMin && { color: colors.textOnDark }]}>
-              Notes
+      {!isBelowMin ? (
+        <View style={styles.banner}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title}>
+              New version available · v{manifest.latestVersionName}
             </Text>
-          </Pressable>
-          <Pressable onPress={openDownloadPage} style={styles.primaryBtn}>
-            <Text style={styles.primaryText}>Update APK (v{manifest.latestVersionName})</Text>
-          </Pressable>
-          {!isBelowMin ? (
+            <Text style={styles.sub}>
+              Installed: v{APP_VERSION_NAME} ({APP_VERSION_CODE}) → Build {manifest.latestVersionCode}
+              {manifest.environment ? ` · ${manifest.environment}` : ''}
+            </Text>
+          </View>
+          <View style={styles.actions}>
+            <Pressable onPress={() => setDetailsOpen(true)} style={styles.secondaryBtn}>
+              <Text style={styles.secondaryText}>Notes</Text>
+            </Pressable>
+            <Pressable onPress={openDownloadPage} style={styles.primaryBtn}>
+              <Text style={styles.primaryText}>Update</Text>
+            </Pressable>
             <Pressable
               onPress={() => setDismissed(true)}
               accessibilityLabel="Dismiss update banner"
@@ -72,26 +72,42 @@ export function UpdateBanner() {
             >
               <Text style={styles.dismissText}>×</Text>
             </Pressable>
-          ) : null}
+          </View>
         </View>
-      </View>
+      ) : null}
 
       <Modal
-        visible={detailsOpen}
+        visible={showModal}
         transparent
         animationType="fade"
-        onRequestClose={() => setDetailsOpen(false)}
+        onRequestClose={() => {
+          if (!isBelowMin) setDetailsOpen(false);
+        }}
       >
         <View style={styles.backdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalEyebrow}>ORBYNIX for Android</Text>
+            <Text style={styles.modalEyebrow}>
+              {isBelowMin ? 'Required Update' : 'ORBYNIX for Android'}
+            </Text>
             <Text style={styles.modalTitle}>
               Version {manifest.latestVersionName} (build {manifest.latestVersionCode})
             </Text>
             <Text style={styles.modalMeta}>
-              {manifest.releaseDate ? `Released ${manifest.releaseDate}` : 'Latest release'}
+              {manifest.releasedAt || manifest.releaseDate
+                ? `Released ${manifest.releasedAt || manifest.releaseDate}`
+                : 'Latest release'}
               {manifest.fileSizeMb ? ` · ${manifest.fileSizeMb.toFixed(1)} MB` : ''}
+              {` · Env: ${manifest.environment || APP_ENV}`}
+              {manifest.gitCommit ? ` · ${manifest.gitCommit.slice(0, 7)}` : ''}
             </Text>
+
+            {isBelowMin ? (
+              <View style={styles.urgentNote}>
+                <Text style={styles.urgentNoteText}>
+                  Your installed build ({APP_VERSION_CODE}) is older than the minimum supported build ({manifest.minSupportedVersionCode}). Please update to keep data synced with Web.
+                </Text>
+              </View>
+            ) : null}
 
             {manifest.releaseNotes.length > 0 ? (
               <View style={styles.notesList}>
@@ -104,13 +120,15 @@ export function UpdateBanner() {
             ) : null}
 
             <Text style={styles.modalHint}>
-              Tapping Download Update opens the ORBYNIX website download page in your browser.
+              Tapping Download Update opens the download page in your browser. If Android prompts, allow your browser under &ldquo;Install unknown apps&rdquo; to update cleanly in place.
             </Text>
 
             <View style={styles.modalButtons}>
-              <Pressable onPress={() => setDetailsOpen(false)} style={styles.modalClose}>
-                <Text style={styles.modalCloseText}>Later</Text>
-              </Pressable>
+              {!isBelowMin ? (
+                <Pressable onPress={() => setDetailsOpen(false)} style={styles.modalClose}>
+                  <Text style={styles.modalCloseText}>Later</Text>
+                </Pressable>
+              ) : null}
               <Pressable onPress={openDownloadPage} style={styles.modalDownload}>
                 <Text style={styles.modalDownloadText}>Download Update</Text>
               </Pressable>
@@ -134,25 +152,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.base,
     paddingVertical: 10,
   },
-  bannerUrgent: {
-    backgroundColor: colors.ink,
-    borderBottomColor: colors.ink,
-  },
-  title: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: colors.ink,
-  },
-  sub: {
-    fontSize: 11,
-    color: colors.textSecondary,
-    marginTop: 1,
-  },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
+  title: { fontSize: 12, fontWeight: '800', color: colors.ink },
+  sub: { fontSize: 11, color: colors.textSecondary, marginTop: 1 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   secondaryBtn: {
     borderWidth: 1,
     borderColor: colors.blueBorder,
@@ -160,31 +162,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 6,
   },
-  secondaryText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.electric,
-  },
+  secondaryText: { fontSize: 11, fontWeight: '700', color: colors.electric },
   primaryBtn: {
     backgroundColor: colors.electric,
     borderRadius: radii.sm,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
-  primaryText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.textOnDark,
-  },
-  dismissText: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.textMuted,
-    paddingLeft: 4,
-  },
+  primaryText: { fontSize: 11, fontWeight: '800', color: colors.textOnDark },
+  dismissText: { fontSize: 18, fontWeight: '700', color: colors.textMuted, paddingLeft: 4 },
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(10, 23, 50, 0.55)',
+    backgroundColor: 'rgba(10, 23, 50, 0.65)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.lg,
@@ -203,17 +192,17 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
     color: colors.electric,
   },
-  modalTitle: {
-    marginTop: 6,
-    fontSize: 20,
-    fontWeight: '900',
-    color: colors.ink,
+  modalTitle: { marginTop: 6, fontSize: 20, fontWeight: '900', color: colors.ink },
+  modalMeta: { marginTop: 4, fontSize: 12, color: colors.textMuted },
+  urgentNote: {
+    marginTop: spacing.md,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.orangeBorder,
+    backgroundColor: colors.orangeSoft,
+    padding: spacing.md,
   },
-  modalMeta: {
-    marginTop: 4,
-    fontSize: 12,
-    color: colors.textMuted,
-  },
+  urgentNoteText: { fontSize: 12, lineHeight: 18, fontWeight: '600', color: colors.orangeDark },
   notesList: {
     marginTop: spacing.base,
     gap: 6,
@@ -221,22 +210,9 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
     padding: spacing.md,
   },
-  noteItem: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: colors.ink,
-  },
-  modalHint: {
-    marginTop: spacing.md,
-    fontSize: 12,
-    lineHeight: 17,
-    color: colors.textSecondary,
-  },
-  modalButtons: {
-    marginTop: spacing.lg,
-    flexDirection: 'row',
-    gap: 10,
-  },
+  noteItem: { fontSize: 13, lineHeight: 19, color: colors.ink },
+  modalHint: { marginTop: spacing.md, fontSize: 12, lineHeight: 17, color: colors.textSecondary },
+  modalButtons: { marginTop: spacing.lg, flexDirection: 'row', gap: 10 },
   modalClose: {
     flex: 1,
     borderRadius: radii.lg,
@@ -245,11 +221,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     alignItems: 'center',
   },
-  modalCloseText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.textSecondary,
-  },
+  modalCloseText: { fontSize: 13, fontWeight: '700', color: colors.textSecondary },
   modalDownload: {
     flex: 1.4,
     borderRadius: radii.lg,
@@ -257,9 +229,5 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     alignItems: 'center',
   },
-  modalDownloadText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: colors.textOnDark,
-  },
+  modalDownloadText: { fontSize: 13, fontWeight: '800', color: colors.textOnDark },
 });

@@ -1,6 +1,7 @@
 import { apiRequest } from '@/api/client';
 import { API_BASE_URL, VERSION_CHECK_URL } from '@/config/env';
 import type {
+  ActionableOverviewResponse,
   AuthSessionResponse,
   CalendarEvent,
   CalendarEventCreate,
@@ -65,6 +66,8 @@ export const orbynixApi = {
     }),
 
   overview: (signal?: AbortSignal) => apiRequest<OverviewResponse>('/api/v1/overview', { signal }),
+  actionableOverview: (signal?: AbortSignal) =>
+    apiRequest<ActionableOverviewResponse>('/api/v1/overview/actionable', { signal }),
 
   customers: (signal?: AbortSignal) =>
     apiRequest<CollectionResponse<Customer>>('/api/v1/customers', { signal }),
@@ -168,6 +171,8 @@ export async function fetchVersionManifest(signal?: AbortSignal): Promise<Versio
             sha256: data.sha256 ?? '',
             fileSizeMb: data.fileSizeMb ?? 0,
             releaseDate: data.releaseDate ?? '',
+            releasedAt: data.releaseDate ?? '',
+            environment: 'production',
             releaseNotes: Array.isArray(data.releaseNotes) ? data.releaseNotes : [],
           };
         }
@@ -185,22 +190,27 @@ export async function fetchVersionManifest(signal?: AbortSignal): Promise<Versio
       signal,
     });
     if (!response.ok) return null;
-    const payload = (await response.json()) as Partial<VersionManifest>;
-    if (
-      typeof payload.latestVersionCode !== 'number' ||
-      typeof payload.latestVersionName !== 'string'
-    ) {
+    const payload = (await response.json()) as Partial<VersionManifest> & {
+      version?: string;
+      versionCode?: number;
+    };
+    const versionName = payload.latestVersionName ?? payload.version;
+    const versionCode = payload.latestVersionCode ?? payload.versionCode;
+    if (typeof versionCode !== 'number' || typeof versionName !== 'string') {
       return null;
     }
     return {
-      latestVersionName: payload.latestVersionName,
-      latestVersionCode: payload.latestVersionCode,
+      latestVersionName: versionName,
+      latestVersionCode: versionCode,
       minSupportedVersionCode:
         typeof payload.minSupportedVersionCode === 'number' ? payload.minSupportedVersionCode : 1,
       apkUrl: typeof payload.apkUrl === 'string' ? payload.apkUrl : '',
       sha256: typeof payload.sha256 === 'string' ? payload.sha256 : '',
       fileSizeMb: typeof payload.fileSizeMb === 'number' ? payload.fileSizeMb : 0,
       releaseDate: typeof payload.releaseDate === 'string' ? payload.releaseDate : '',
+      releasedAt: typeof payload.releasedAt === 'string' ? payload.releasedAt : payload.releaseDate ?? '',
+      environment: typeof payload.environment === 'string' ? payload.environment : undefined,
+      gitCommit: typeof payload.gitCommit === 'string' ? payload.gitCommit : undefined,
       releaseNotes: Array.isArray(payload.releaseNotes) ? payload.releaseNotes : [],
     };
   } catch {

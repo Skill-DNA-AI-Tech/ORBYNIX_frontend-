@@ -3,6 +3,8 @@ import Constants from 'expo-constants';
 type ExtraConfig = {
   apiBaseUrl?: string;
   siteUrl?: string;
+  appEnv?: string;
+  gitCommit?: string;
   versionCode?: number;
 };
 
@@ -10,6 +12,25 @@ const extra = (Constants.expoConfig?.extra ?? {}) as ExtraConfig;
 
 function stripTrailingSlash(url: string): string {
   return url.trim().replace(/\/+$/, '');
+}
+
+function inferAppEnv(explicitEnv: string, apiUrl: string): 'production' | 'staging' | 'local' {
+  const normalized = explicitEnv.trim().toLowerCase();
+  if (normalized === 'production' || normalized === 'staging' || normalized === 'local') {
+    return normalized;
+  }
+  const lowerUrl = apiUrl.toLowerCase();
+  if (
+    lowerUrl.includes('localhost') ||
+    lowerUrl.includes('127.0.0.1') ||
+    lowerUrl.includes('10.0.2.2')
+  ) {
+    return 'local';
+  }
+  if (lowerUrl.includes('staging') || lowerUrl.includes('dev.')) {
+    return 'staging';
+  }
+  return 'production';
 }
 
 /**
@@ -29,6 +50,15 @@ export const API_BASE_URL = stripTrailingSlash(
 export const SITE_URL = stripTrailingSlash(
   process.env.EXPO_PUBLIC_SITE_URL || extra.siteUrl || '',
 );
+
+export const APP_ENV = inferAppEnv(
+  process.env.EXPO_PUBLIC_APP_ENV || extra.appEnv || '',
+  API_BASE_URL,
+);
+
+export const GIT_COMMIT = (
+  process.env.EXPO_PUBLIC_GIT_COMMIT || extra.gitCommit || ''
+).trim();
 
 export const APP_VERSION_NAME = Constants.expoConfig?.version ?? '1.0.0';
 

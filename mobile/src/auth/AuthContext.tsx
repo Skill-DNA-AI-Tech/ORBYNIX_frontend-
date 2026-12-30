@@ -2,11 +2,13 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { configureApiAuth } from '@/api/client';
 import { orbynixApi } from '@/api/endpoints';
 import { clearSession, loadSession, saveSession, type StoredSession } from '@/auth/session';
+import { canAccessCard } from '@/lib/permissions';
 import type { AuthSessionResponse, ResolvedCard } from '@/types/api';
 
 interface AuthContextValue {
   session: StoredSession | null;
   loading: boolean;
+  lastSyncedAt: number | null;
   expiredNotice: string | null;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (payload: {
@@ -19,6 +21,7 @@ interface AuthContextValue {
   signOut: (reason?: string) => Promise<void>;
   clearExpiredNotice: () => void;
   refreshProfile: () => Promise<void>;
+  clearCacheAndSync: () => Promise<void>;
   canAccess: (key: string, action?: 'view' | 'create' | 'edit' | 'delete') => boolean;
 }
 
@@ -27,6 +30,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<StoredSession | null>(null);
   const [loading, setLoading] = useState(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
   const sessionRef = useRef<StoredSession | null>(null);
 
@@ -45,15 +49,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await clearSession();
     setSession(null);
     sessionRef.current = null;
+    setLastSyncedAt(null);
     if (reason) setExpiredNotice(reason);
   }, []);
 
   const hydrateFromAuthResponse = useCallback(async (auth: AuthSessionResponse) => {
     const base: StoredSession = {
       userId: auth.user_id,
+      tenantId: null,
       email: auth.email,
       displayName: auth.display_name,
-      role: 'owner',
+      role: 'member',
       isSuperAdmin: auth.is_super_admin,
       businessModel: 'corporate_office',
       accessToken: auth.access_token,
@@ -65,71 +71,99 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     sessionRef.current = base;
     await saveSession(base);
 
+    let me;
     try {
-      const me = await orbynixApi.me();
-      const enriched: StoredSession = {
-        ...base,
-        userId: me.user_id,
-        email: me.email || base.email,
-        displayName: me.display_name,
-        role: me.role,
-        department: me.department,
-        isSuperAdmin: Boolean(me.is_super_admin),
-        companyName: me.company_name,
-        businessModel: me.business_model || 'corporate_office',
-        allowedCards: (me.allowed_cards || []) as ResolvedCard[],
-      };
-      sessionRef.current = enriched;
-      await saveSession(enriched);
-      setSession(enriched);
-      return;
-    } catch {
-      setSession(base);
+      me = await orbynixApi.me();
+    } catch (err) {
+      await clearSession();
+      sessionRef.current = null;
+      throw err;
     }
+
+    const enriched: StoredSession = {
+      ...base,
+      userId: me.user_id,
+      tenantId: me.tenant?.tenant_id ?? null,
+      email: me.email || base.email,
+      displayName: me.display_name,
+      role: me.role,
+      department: me.department,
+      isSuperAdmin: Boolean(me.is_super_admin),
+      companyName: me.company_name,
+      companyStatus: me.company_status,
+      businessModel: me.business_model || 'corporate_office',
+      allowedCards: (me.allowed_cards || []) as ResolvedCard[],
+    };
+    sessionRef.current = enriched;
+    await saveSession(enriched);
+    setSession(enriched);
+    setLastSyncedAt(Date.now());
   }, []);
+
+  const tryRefreshToken = useCallback(async (): Promise<boolean> => {
+    const current = sessionRef.current;
+    if (!current?.refreshToken) return false;
+    try {
+      const refreshed = await orbynixApi.refresh(current.refreshToken);
+      await hydrateFromAuthResponse(refreshed);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [hydrateFromAuthResponse]);
 
   const refreshProfile = useCallback(async () => {
     const current = sessionRef.current;
     if (!current) return;
     try {
       const me = await orbynixApi.me();
+      const nextTenantId = me.tenant?.tenant_id ?? null;
       const updated: StoredSession = {
         ...current,
         userId: me.user_id,
+        tenantId: nextTenantId,
         email: me.email || current.email,
         displayName: me.display_name,
         role: me.role,
         department: me.department,
         isSuperAdmin: Boolean(me.is_super_admin),
         companyName: me.company_name,
+        companyStatus: me.company_status,
         businessModel: me.business_model || current.businessModel,
         allowedCards: (me.allowed_cards || []) as ResolvedCard[],
       };
       sessionRef.current = updated;
       await saveSession(updated);
       setSession(updated);
+      setLastSyncedAt(Date.now());
     } catch {
-      // Try refresh token once if expired
-      if (current.refreshToken) {
-        try {
-          const refreshed = await orbynixApi.refresh(current.refreshToken);
-          await hydrateFromAuthResponse(refreshed);
-          return;
-        } catch {
-          await signOut('Your session has expired. Please sign in again.');
-        }
-      }
+      // Let single-flight 401 handler trigger signOut if refresh also fails;
+      // keep cached session when offline so user sees graceful offline banner.
     }
-  }, [hydrateFromAuthResponse, signOut]);
+  }, []);
+
+  const clearCacheAndSync = useCallback(async () => {
+    const current = sessionRef.current;
+    if (!current) return;
+    await clearSession();
+    const cleanBase: StoredSession = {
+      ...current,
+      allowedCards: [],
+    };
+    sessionRef.current = cleanBase;
+    await saveSession(cleanBase);
+    await refreshProfile();
+  }, [refreshProfile]);
 
   useEffect(() => {
     configureApiAuth({
       getAccessToken: () => sessionRef.current?.accessToken ?? null,
+      onRefreshToken: tryRefreshToken,
       onUnauthorized: () => {
         void signOut('Your session has expired. Please sign in again.');
       },
     });
-  }, [signOut]);
+  }, [signOut, tryRefreshToken]);
 
   useEffect(() => {
     let active = true;
@@ -163,7 +197,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signIn = useCallback(
     async (email: string, password: string) => {
       setExpiredNotice(null);
-      const auth = await orbynixApi.login(email.trim(), password);
+      const auth = await orbynixApi.login(email.trim().toLowerCase(), password);
       await hydrateFromAuthResponse(auth);
     },
     [hydrateFromAuthResponse],
@@ -178,7 +212,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       business_model: string;
     }) => {
       setExpiredNotice(null);
-      const auth = await orbynixApi.signup(payload);
+      const auth = await orbynixApi.signup({
+        ...payload,
+        email: payload.email.trim().toLowerCase(),
+      });
       await hydrateFromAuthResponse(auth);
     },
     [hydrateFromAuthResponse],
@@ -187,32 +224,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const clearExpiredNotice = useCallback(() => setExpiredNotice(null), []);
 
   const canAccess = useCallback(
-    (key: string, action: 'view' | 'create' | 'edit' | 'delete' = 'view') => {
-      const cards = session?.allowedCards;
-      if (!cards || cards.length === 0) return true;
-      const card = cards.find((c) => c.key === key);
-      if (!card || !card.is_enabled) return false;
-      if (action === 'create') return card.can_create;
-      if (action === 'edit') return card.can_edit;
-      if (action === 'delete') return card.can_delete;
-      return card.can_view;
-    },
-    [session],
+    (key: string, action: 'view' | 'create' | 'edit' | 'delete' = 'view') =>
+      canAccessCard(session?.allowedCards, key, action),
+    [session?.allowedCards],
   );
 
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
       loading,
+      lastSyncedAt,
       expiredNotice,
       signIn,
       signUp,
       signOut,
       clearExpiredNotice,
       refreshProfile,
+      clearCacheAndSync,
       canAccess,
     }),
-    [session, loading, expiredNotice, signIn, signUp, signOut, clearExpiredNotice, refreshProfile, canAccess],
+    [
+      session,
+      loading,
+      lastSyncedAt,
+      expiredNotice,
+      signIn,
+      signUp,
+      signOut,
+      clearExpiredNotice,
+      refreshProfile,
+      clearCacheAndSync,
+      canAccess,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

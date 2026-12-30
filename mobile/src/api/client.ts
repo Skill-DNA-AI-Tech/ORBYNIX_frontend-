@@ -16,13 +16,17 @@ export class ApiError extends Error {
 }
 
 let accessTokenGetter: () => string | null = () => null;
+let refreshTokenHandler: (() => Promise<boolean>) | null = null;
 let unauthorizedHandler: (() => void) | null = null;
+let refreshInFlight: Promise<boolean> | null = null;
 
 export function configureApiAuth(options: {
   getAccessToken: () => string | null;
+  onRefreshToken?: () => Promise<boolean>;
   onUnauthorized: () => void;
 }): void {
   accessTokenGetter = options.getAccessToken;
+  refreshTokenHandler = options.onRefreshToken ?? null;
   unauthorizedHandler = options.onUnauthorized;
 }
 
@@ -38,10 +42,27 @@ export interface RequestOptions {
   body?: unknown;
   signal?: AbortSignal;
   timeoutMs?: number;
+  retryOn401?: boolean;
+}
+
+async function trySingleFlightRefresh(): Promise<boolean> {
+  if (!refreshTokenHandler) return false;
+  if (!refreshInFlight) {
+    refreshInFlight = refreshTokenHandler().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, signal, timeoutMs = 12000 } = options;
+  const {
+    method = 'GET',
+    body,
+    signal,
+    timeoutMs = 12000,
+    retryOn401 = true,
+  } = options;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -76,6 +97,20 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
     const requestId = response.headers.get('X-Request-ID') ?? undefined;
 
+    if (
+      response.status === 401 &&
+      retryOn401 &&
+      !path.startsWith('/api/v1/auth/')
+    ) {
+      const refreshed = await trySingleFlightRefresh();
+      if (refreshed) {
+        return apiRequest<T>(path, { ...options, retryOn401: false });
+      }
+      if (unauthorizedHandler) {
+        unauthorizedHandler();
+      }
+    }
+
     if (!response.ok) {
       let message = `${path} returned ${response.status}`;
       let code = `http_${response.status}`;
@@ -93,7 +128,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
         // Keep status fallback when response isn't JSON
       }
 
-      if (response.status === 401 && unauthorizedHandler) {
+      if (response.status === 401 && !retryOn401 && unauthorizedHandler) {
         unauthorizedHandler();
       }
 

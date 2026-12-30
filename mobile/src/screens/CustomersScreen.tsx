@@ -1,18 +1,21 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   FlatList,
   Modal,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { orbynixApi } from '@/api/endpoints';
+import { useAuth } from '@/auth/AuthContext';
 import { useSmartPoll } from '@/hooks/useSmartPoll';
 import { API_BASE_URL } from '@/config/env';
+import { CUSTOMER_STATUSES, isValidDateYmd, nextCustomerStatus } from '@/lib/permissions';
 import type { Customer } from '@/types/api';
 import {
   EmptyState,
@@ -20,26 +23,26 @@ import {
   PageHeading,
   PrimaryButton,
   ScreenHeader,
+  SkeletonCard,
   StatusPill,
 } from '@/components/Ui';
 import { colors, radii, shadows, spacing, type AccentTone } from '@/theme/tokens';
 
-const FILTERS = ['all', 'active', 'at_risk', 'inactive'] as const;
+const FILTERS = ['all', ...CUSTOMER_STATUSES] as const;
 
 function statusTone(status: string): AccentTone {
   if (status === 'active') return 'green';
   if (status === 'at_risk') return 'orange';
+  if (status === 'churned') return 'red';
+  if (status === 'qualified') return 'blue';
+  if (status === 'lead') return 'purple';
   return 'slate';
 }
 
-function nextStatus(status: string): string {
-  if (status === 'active') return 'at_risk';
-  if (status === 'at_risk') return 'inactive';
-  return 'active';
-}
-
 export function CustomersScreen() {
+  const { canAccess } = useAuth();
   const [rows, setRows] = useState<Customer[]>([]);
+  const [loading, setLoading] = useState(Boolean(API_BASE_URL));
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('all');
   const [query, setQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -47,13 +50,23 @@ export function CustomersScreen() {
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState('');
   const [industry, setIndustry] = useState('Technology');
+  const [status, setStatus] = useState<(typeof CUSTOMER_STATUSES)[number]>('active');
   const [health, setHealth] = useState('85');
+  const [annualValue, setAnnualValue] = useState('');
+  const [followUp, setFollowUp] = useState('');
   const [error, setError] = useState<string | null>(
     API_BASE_URL ? null : 'Production API URL is not configured.',
   );
 
+  const canCreate = canAccess('customers_crm', 'create');
+  const canEdit = canAccess('customers_crm', 'edit');
+  const canDelete = canAccess('customers_crm', 'delete');
+
   const load = useCallback(async (signal?: AbortSignal) => {
-    if (!API_BASE_URL) return;
+    if (!API_BASE_URL) {
+      setLoading(false);
+      return;
+    }
     try {
       const payload = await orbynixApi.customers(signal);
       if (!signal?.aborted) {
@@ -64,6 +77,8 @@ export function CustomersScreen() {
       if (!signal?.aborted) {
         setError(err instanceof Error ? err.message : 'Production API unavailable');
       }
+    } finally {
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
@@ -76,17 +91,31 @@ export function CustomersScreen() {
   }, [load]);
 
   const handleCreate = async () => {
-    if (!name.trim() || saving) return;
+    if (!name.trim()) {
+      Alert.alert('Missing name', 'Enter a customer or company name.');
+      return;
+    }
+    if (followUp.trim() && !isValidDateYmd(followUp)) {
+      Alert.alert('Invalid follow-up date', 'Use YYYY-MM-DD format.');
+      return;
+    }
+    if (saving) return;
     setSaving(true);
     try {
       const created = await orbynixApi.createCustomer({
         name: name.trim(),
         industry: industry.trim() || 'General',
-        status: 'active',
+        status,
         health_score: Math.max(0, Math.min(100, Number(health) || 80)),
+        annual_value: Math.max(0, Number(annualValue) || 0),
+        next_follow_up_at: followUp.trim()
+          ? new Date(`${followUp.trim()}T10:00:00Z`).toISOString()
+          : null,
       });
       setRows((prev) => [created, ...prev]);
       setName('');
+      setAnnualValue('');
+      setFollowUp('');
       setModalOpen(false);
       setError(null);
     } catch (err) {
@@ -97,15 +126,33 @@ export function CustomersScreen() {
   };
 
   const handleCycleStatus = async (row: Customer) => {
+    if (!canEdit) return;
     try {
-      const updated = await orbynixApi.updateCustomer(row.id, { status: nextStatus(row.status) });
+      const updated = await orbynixApi.updateCustomer(row.id, { status: nextCustomerStatus(row.status) });
       setRows((prev) => prev.map((r) => (r.id === row.id ? updated : r)));
     } catch (err) {
       Alert.alert('Update failed', err instanceof Error ? err.message : 'Try again');
     }
   };
 
+  const handlePickStatus = (row: Customer) => {
+    if (!canEdit) return;
+    Alert.alert(`Stage for ${row.name}`, 'Select pipeline status:', [
+      ...CUSTOMER_STATUSES.filter((s) => s !== row.status).map((s) => ({
+        text: s.replace('_', ' ').toUpperCase(),
+        onPress: () => {
+          void orbynixApi
+            .updateCustomer(row.id, { status: s })
+            .then((updated) => setRows((prev) => prev.map((r) => (r.id === row.id ? updated : r))))
+            .catch((err) => Alert.alert('Update failed', err instanceof Error ? err.message : 'Try again'));
+        },
+      })),
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
   const handleDelete = (row: Customer) => {
+    if (!canDelete) return;
     Alert.alert('Delete customer?', `Remove ${row.name} for your whole team?`, [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -137,7 +184,7 @@ export function CustomersScreen() {
     <View style={styles.screen}>
       <ScreenHeader />
       <FlatList
-        data={filtered}
+        data={loading ? [] : filtered}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         refreshControl={
@@ -153,12 +200,11 @@ export function CustomersScreen() {
             <PageHeading
               eyebrow="Relationships at a glance"
               title="Customers"
-              description="Synced live with the website every 10 seconds."
+              description="Synced live with Web CRM. Hold status badge to pick any pipeline stage."
               action={
-                <PrimaryButton
-                  label="+ Add customer"
-                  onPress={() => setModalOpen(true)}
-                />
+                canCreate ? (
+                  <PrimaryButton label="+ Add customer" onPress={() => setModalOpen(true)} />
+                ) : undefined
               }
             />
 
@@ -178,7 +224,7 @@ export function CustomersScreen() {
               style={styles.search}
             />
 
-            <View style={styles.chips}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsScroll}>
               {FILTERS.map((key) => {
                 const active = filter === key;
                 return (
@@ -193,13 +239,21 @@ export function CustomersScreen() {
                   </Pressable>
                 );
               })}
-            </View>
+            </ScrollView>
 
             {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
+            {loading ? (
+              <View style={{ gap: 12 }}>
+                <SkeletonCard lines={2} />
+                <SkeletonCard lines={2} />
+              </View>
+            ) : null}
           </>
         }
         ListEmptyComponent={
-          <EmptyState body={error || 'No production records found. Tap + Add customer above.'} />
+          !loading ? (
+            <EmptyState body={error || 'No production records found. Tap + Add customer above.'} />
+          ) : null
         }
         renderItem={({ item }) => (
           <View style={styles.card}>
@@ -208,9 +262,14 @@ export function CustomersScreen() {
                 <Text style={styles.name}>{item.name}</Text>
                 <Text style={styles.industry}>{item.industry}</Text>
               </View>
-              <Pressable onPress={() => void handleCycleStatus(item)} hitSlop={6}>
+              <Pressable
+                disabled={!canEdit}
+                onPress={() => void handleCycleStatus(item)}
+                onLongPress={() => handlePickStatus(item)}
+                hitSlop={6}
+              >
                 <StatusPill
-                  label={`${item.status.replace('_', ' ')} ↻`}
+                  label={`${item.status.replace('_', ' ')}${canEdit ? ' ↻' : ''}`}
                   tone={statusTone(item.status)}
                 />
               </Pressable>
@@ -240,10 +299,14 @@ export function CustomersScreen() {
             </View>
 
             <View style={styles.cardActions}>
-              <Text style={styles.hintText}>Tap status badge to update</Text>
-              <Pressable onPress={() => handleDelete(item)} hitSlop={8}>
-                <Text style={styles.deleteText}>Delete</Text>
-              </Pressable>
+              <Text style={styles.hintText}>
+                {canEdit ? 'Tap status badge to advance stage' : 'Read-only access'}
+              </Text>
+              {canDelete ? (
+                <Pressable onPress={() => handleDelete(item)} hitSlop={8}>
+                  <Text style={styles.deleteText}>Delete</Text>
+                </Pressable>
+              ) : null}
             </View>
           </View>
         )}
@@ -251,45 +314,27 @@ export function CustomersScreen() {
 
       <Modal visible={modalOpen} transparent animationType="fade" onRequestClose={() => setModalOpen(false)}>
         <View style={styles.backdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>New customer</Text>
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              placeholder="Company or customer name"
-              placeholderTextColor={colors.textMuted}
-              style={styles.modalInput}
-            />
-            <TextInput
-              value={industry}
-              onChangeText={setIndustry}
-              placeholder="Industry"
-              placeholderTextColor={colors.textMuted}
-              style={styles.modalInput}
-            />
-            <TextInput
-              value={health}
-              onChangeText={setHealth}
-              keyboardType="number-pad"
-              placeholder="Health score (0-100)"
-              placeholderTextColor={colors.textMuted}
-              style={styles.modalInput}
-            />
-            <View style={styles.modalBtns}>
-              <PrimaryButton
-                label="Cancel"
-                tone="outline"
-                onPress={() => setModalOpen(false)}
-                style={{ flex: 1 }}
-              />
-              <PrimaryButton
-                label="Save"
-                loading={saving}
-                onPress={() => void handleCreate()}
-                style={{ flex: 1 }}
-              />
+          <ScrollView contentContainerStyle={styles.modalScroll} keyboardShouldPersistTaps="handled">
+            <View style={styles.modalCard}>
+              <Text style={styles.modalTitle}>New customer</Text>
+              <TextInput value={name} onChangeText={setName} placeholder="Company or customer name" placeholderTextColor={colors.textMuted} style={styles.modalInput} />
+              <TextInput value={industry} onChangeText={setIndustry} placeholder="Industry" placeholderTextColor={colors.textMuted} style={styles.modalInput} />
+              <View style={styles.chips}>
+                {CUSTOMER_STATUSES.map((s) => (
+                  <Pressable key={s} onPress={() => setStatus(s)} style={[styles.chip, status === s && styles.chipActive]}>
+                    <Text style={[styles.chipText, status === s && styles.chipTextActive]}>{s.replace('_', ' ')}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <TextInput value={health} onChangeText={setHealth} keyboardType="number-pad" placeholder="Health score (0-100)" placeholderTextColor={colors.textMuted} style={styles.modalInput} />
+              <TextInput value={annualValue} onChangeText={setAnnualValue} keyboardType="numeric" placeholder="Annual value (optional)" placeholderTextColor={colors.textMuted} style={styles.modalInput} />
+              <TextInput value={followUp} onChangeText={setFollowUp} placeholder="Next follow-up (YYYY-MM-DD, optional)" placeholderTextColor={colors.textMuted} style={styles.modalInput} />
+              <View style={styles.modalBtns}>
+                <PrimaryButton label="Cancel" tone="outline" onPress={() => setModalOpen(false)} style={{ flex: 1 }} />
+                <PrimaryButton label="Save" loading={saving} onPress={() => void handleCreate()} style={{ flex: 1 }} />
+              </View>
             </View>
-          </View>
+          </ScrollView>
         </View>
       </Modal>
     </View>
@@ -299,27 +344,13 @@ export function CustomersScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.canvas },
   list: { padding: spacing.base, paddingBottom: spacing.xxl, gap: 12 },
-  summaryCard: {
-    backgroundColor: colors.ink,
-    borderRadius: radii.xl,
-    padding: spacing.lg,
-    marginBottom: spacing.base,
-  },
+  summaryCard: { backgroundColor: colors.ink, borderRadius: radii.xl, padding: spacing.lg, marginBottom: spacing.base },
   summaryLabel: { fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 1, color: colors.textOnDarkMuted },
   summaryValue: { marginTop: 10, fontSize: 32, fontWeight: '900', color: colors.textOnDark },
   summarySub: { marginTop: 4, fontSize: 12, fontWeight: '600', color: colors.greenOnDark },
-  search: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontSize: 14,
-    color: colors.ink,
-    marginBottom: spacing.md,
-  },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: spacing.base },
+  search: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.lg, paddingHorizontal: 14, paddingVertical: 11, fontSize: 14, color: colors.ink, marginBottom: spacing.md },
+  chipsScroll: { flexDirection: 'row', gap: 8, paddingBottom: spacing.base },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: { borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: 12, paddingVertical: 7 },
   chipActive: { backgroundColor: colors.blueSoft, borderColor: colors.electric },
   chipText: { fontSize: 12, fontWeight: '700', color: colors.textSecondary, textTransform: 'capitalize' },
@@ -337,8 +368,9 @@ const styles = StyleSheet.create({
   cardActions: { marginTop: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   hintText: { fontSize: 11, color: colors.textFaint },
   deleteText: { fontSize: 12, fontWeight: '700', color: colors.redText },
-  backdrop: { flex: 1, backgroundColor: 'rgba(10, 23, 50, 0.55)', justifyContent: 'center', padding: spacing.lg },
-  modalCard: { backgroundColor: colors.surface, borderRadius: radii.xxl, padding: spacing.xl, gap: 12 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(10, 23, 50, 0.55)', justifyContent: 'center' },
+  modalScroll: { flexGrow: 1, justifyContent: 'center', padding: spacing.lg },
+  modalCard: { backgroundColor: colors.surface, borderRadius: radii.xxl, padding: spacing.xl, gap: 10 },
   modalTitle: { fontSize: 20, fontWeight: '900', color: colors.ink, marginBottom: 4 },
   modalInput: { borderWidth: 1, borderColor: colors.border, borderRadius: radii.lg, paddingHorizontal: 14, paddingVertical: 11, fontSize: 14, color: colors.ink },
   modalBtns: { flexDirection: 'row', gap: 10, marginTop: 4 },

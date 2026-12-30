@@ -24,7 +24,7 @@ import { CalendarScreen } from '@/screens/CalendarScreen';
 import { DefectsScreen } from '@/screens/DefectsScreen';
 import { TeamScreen } from '@/screens/TeamScreen';
 import { InboxScreen } from '@/screens/InboxScreen';
-import { ModulePlaceholderScreen } from '@/screens/ModulePlaceholderScreen';
+import { GlobalSearchScreen } from '@/screens/GlobalSearchScreen';
 import { SettingsScreen } from '@/screens/SettingsScreen';
 import { MoreMenuScreen } from '@/screens/MoreMenuScreen';
 import type { MainTabParamList, RootStackParamList } from '@/types/navigation';
@@ -35,6 +35,11 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
 
 function MainTabs() {
   const insets = useSafeAreaInsets();
+  const { canAccess } = useAuth();
+
+  const showWorkspace = canAccess('connect_chat', 'view');
+  const showCustomers = canAccess('customers_crm', 'view');
+  const showTasks = canAccess('projects_tasks', 'view');
 
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.surface }}>
@@ -42,62 +47,68 @@ function MainTabs() {
         <View style={{ flex: 1, backgroundColor: colors.canvas }}>
           <UpdateBanner />
           <Tab.Navigator
-        backBehavior="firstRoute"
-        screenOptions={{
-          headerShown: false,
-          tabBarActiveTintColor: colors.electric,
-          tabBarInactiveTintColor: colors.textMuted,
-          tabBarLabelStyle: {
-            fontSize: 10,
-            fontWeight: '700',
-            marginTop: 2,
-          },
-          tabBarStyle: {
-            backgroundColor: colors.surface,
-            borderTopColor: colors.border,
-            borderTopWidth: 1,
-            height: 60 + Math.max(insets.bottom, 6),
-            paddingTop: 8,
-            paddingBottom: Math.max(insets.bottom, 8),
-          },
-        }}
-      >
-        <Tab.Screen
-          name="Overview"
-          component={OverviewScreen}
-          options={{
-            tabBarIcon: ({ color }) => <HomeIcon color={color} size={20} />,
-          }}
-        />
-        <Tab.Screen
-          name="Workspace"
-          component={WorkspaceScreen}
-          options={{
-            tabBarIcon: ({ color }) => <WorkspaceIcon color={color} size={20} />,
-          }}
-        />
-        <Tab.Screen
-          name="Customers"
-          component={CustomersScreen}
-          options={{
-            tabBarIcon: ({ color }) => <CustomersIcon color={color} size={20} />,
-          }}
-        />
-        <Tab.Screen
-          name="Tasks"
-          component={TasksScreen}
-          options={{
-            tabBarIcon: ({ color }) => <TasksIcon color={color} size={20} />,
-          }}
-        />
-        <Tab.Screen
-          name="More"
-          component={MoreMenuScreen}
-          options={{
-            tabBarIcon: ({ color }) => <MoreIcon color={color} size={20} />,
-          }}
-        />
-      </Tab.Navigator>
+            backBehavior="firstRoute"
+            screenOptions={{
+              headerShown: false,
+              tabBarActiveTintColor: colors.electric,
+              tabBarInactiveTintColor: colors.textMuted,
+              tabBarLabelStyle: {
+                fontSize: 10,
+                fontWeight: '700',
+                marginTop: 2,
+              },
+              tabBarStyle: {
+                backgroundColor: colors.surface,
+                borderTopColor: colors.border,
+                borderTopWidth: 1,
+                height: 60 + Math.max(insets.bottom, 6),
+                paddingTop: 8,
+                paddingBottom: Math.max(insets.bottom, 8),
+              },
+            }}
+          >
+            <Tab.Screen
+              name="Overview"
+              component={OverviewScreen}
+              options={{
+                tabBarIcon: ({ color }) => <HomeIcon color={color} size={20} />,
+              }}
+            />
+            {showWorkspace ? (
+              <Tab.Screen
+                name="Workspace"
+                component={WorkspaceScreen}
+                options={{
+                  tabBarIcon: ({ color }) => <WorkspaceIcon color={color} size={20} />,
+                }}
+              />
+            ) : null}
+            {showCustomers ? (
+              <Tab.Screen
+                name="Customers"
+                component={CustomersScreen}
+                options={{
+                  tabBarIcon: ({ color }) => <CustomersIcon color={color} size={20} />,
+                }}
+              />
+            ) : null}
+            {showTasks ? (
+              <Tab.Screen
+                name="Tasks"
+                component={TasksScreen}
+                options={{
+                  tabBarIcon: ({ color }) => <TasksIcon color={color} size={20} />,
+                }}
+              />
+            ) : null}
+            <Tab.Screen
+              name="More"
+              component={MoreMenuScreen}
+              options={{
+                tabBarIcon: ({ color }) => <MoreIcon color={color} size={20} />,
+              }}
+            />
+          </Tab.Navigator>
         </View>
       </TopInsetHandledContext.Provider>
     </SafeAreaView>
@@ -135,7 +146,7 @@ export function RootNavigator() {
             <Stack.Screen name="Defects" component={DefectsScreen} />
             <Stack.Screen name="Team" component={TeamScreen} />
             <Stack.Screen name="Inbox" component={InboxScreen} />
-            <Stack.Screen name="ModulePlaceholder" component={ModulePlaceholderScreen} />
+            <Stack.Screen name="GlobalSearch" component={GlobalSearchScreen} />
             <Stack.Screen name="Settings" component={SettingsScreen} />
           </>
         )}

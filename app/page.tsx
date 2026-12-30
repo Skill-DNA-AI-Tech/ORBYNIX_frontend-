@@ -1,7 +1,38 @@
 import Link from 'next/link';
 import { DashboardData } from '@/components/dashboard-data';
-import { SectionCard, Shell } from '@/components/ui';
+import { Shell } from '@/components/ui';
 
 export default function HomePage() {
-  return <Shell><main className="mx-auto max-w-[1440px] p-5 sm:p-8"><div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-sm font-semibold text-electric">Production workspace</p><h1 className="mt-2 text-3xl font-black tracking-tight text-ink sm:text-4xl">ORBYNIX operations</h1><p className="mt-2 text-sm text-slate-400">Live workspace metrics and records from the connected backend.</p></div><Link href="/ai-assistant" className="w-fit rounded-xl bg-ink px-4 py-3 text-xs font-bold text-white shadow-lg shadow-slate-200">Open AI assistant <span className="ml-2 text-electric">✦</span></Link></div><DashboardData /><div className="mt-6 grid gap-6 md:grid-cols-2"><SectionCard title="Customers" subtitle="Tenant-scoped production records"><div className="mt-5 rounded-xl border border-dashed border-slate-200 p-6 text-sm text-slate-400">Open Customers to review live accounts loaded from Supabase.</div><Link href="/customers" className="mt-4 inline-block text-xs font-bold text-electric">View customers →</Link></SectionCard><SectionCard title="Tasks" subtitle="Current operational work"><div className="mt-5 rounded-xl border border-dashed border-slate-200 p-6 text-sm text-slate-400">Open Tasks to review live work items and ownership.</div><Link href="/tasks" className="mt-4 inline-block text-xs font-bold text-electric">View tasks →</Link></SectionCard></div><div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50 p-5 text-sm leading-6 text-blue-900">Only backend responses are shown as workspace data. If Supabase or the API is unavailable, ORBYNIX reports that state instead of substituting sample records.</div></main></Shell>;
+  return (
+    <Shell title="Overview">
+      <main className="mx-auto max-w-[1440px] p-5 sm:p-8">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <p className="text-sm font-semibold text-electric">Unified workspace</p>
+            <h1 className="mt-1 text-3xl font-black tracking-tight text-ink dark:text-white sm:text-4xl">
+              ORBYNIX operations
+            </h1>
+            <p className="mt-1 text-sm text-slate-400">
+              Chat, tasks, QA defects, calendar, and CRM — all live and connected.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/workspace"
+              className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-ink hover:border-electric dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            >
+              Open Connect →
+            </Link>
+            <Link
+              href="/tasks"
+              className="rounded-xl bg-electric px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-blue-200/50"
+            >
+              + New task
+            </Link>
+          </div>
+        </div>
+        <DashboardData />
+      </main>
+    </Shell>
+  );
 }

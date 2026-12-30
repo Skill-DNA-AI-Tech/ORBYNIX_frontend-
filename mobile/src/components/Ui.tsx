@@ -8,9 +8,12 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Logo } from '@/components/Logo';
-import { ChevronLeftIcon } from '@/components/AppIcons';
+import { BellIcon, ChevronLeftIcon, SearchIcon } from '@/components/AppIcons';
 import { initialsFromName, useAuth } from '@/auth/AuthContext';
+import type { RootStackParamList } from '@/types/navigation';
 import { accentPalette, colors, radii, shadows, spacing, type AccentTone } from '@/theme/tokens';
 
 export const TopInsetHandledContext = React.createContext(false);
@@ -20,16 +23,23 @@ export function ScreenHeader({
   showBack = false,
   onBack,
   rightSlot,
+  showQuickActions = true,
 }: {
   title?: string;
   showBack?: boolean;
   onBack?: () => void;
   rightSlot?: React.ReactNode;
+  showQuickActions?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const topHandled = React.useContext(TopInsetHandledContext);
   const { session } = useAuth();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const initials = initialsFromName(session?.displayName ?? 'ORBYNIX');
+  const tenantLabel = session?.companyName || 'Workspace';
+  const roleLabel = session?.isSuperAdmin
+    ? 'Super Admin'
+    : (session?.role || 'member').replace(/_/g, ' ');
 
   return (
     <View
@@ -52,18 +62,73 @@ export function ScreenHeader({
           <Logo size="sm" />
         )}
         {title && showBack ? (
-          <Text numberOfLines={1} style={styles.headerTitle}>
-            {title}
-          </Text>
+          <View style={{ flexShrink: 1 }}>
+            <Text numberOfLines={1} style={styles.headerTitle}>
+              {title}
+            </Text>
+          </View>
+        ) : session ? (
+          <View style={styles.tenantChip}>
+            <Text numberOfLines={1} style={styles.tenantName}>
+              {tenantLabel}
+            </Text>
+            <Text numberOfLines={1} style={styles.tenantRole}>
+              {roleLabel}
+            </Text>
+          </View>
         ) : null}
       </View>
 
       <View style={styles.headerRight}>
         {rightSlot}
-        <View style={styles.avatar}>
+        {!showBack && showQuickActions ? (
+          <>
+            <Pressable
+              onPress={() => navigation.navigate('GlobalSearch')}
+              accessibilityRole="button"
+              accessibilityLabel="Global search"
+              hitSlop={6}
+              style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.65 }]}
+            >
+              <SearchIcon color={colors.ink} size={17} />
+            </Pressable>
+            <Pressable
+              onPress={() => navigation.navigate('Inbox')}
+              accessibilityRole="button"
+              accessibilityLabel="Unified inbox"
+              hitSlop={6}
+              style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.65 }]}
+            >
+              <BellIcon color={colors.ink} size={17} />
+            </Pressable>
+          </>
+        ) : null}
+        <Pressable
+          onPress={() => navigation.navigate('Settings')}
+          accessibilityRole="button"
+          accessibilityLabel="Open settings"
+          style={styles.avatar}
+        >
           <Text style={styles.avatarText}>{initials}</Text>
-        </View>
+        </Pressable>
       </View>
+    </View>
+  );
+}
+
+export function SkeletonCard({ lines = 2 }: { lines?: number }) {
+  return (
+    <View style={styles.skeletonCard}>
+      <View style={[styles.skeletonLine, { width: '42%', height: 10 }]} />
+      {Array.from({ length: lines }).map((_, idx) => (
+        <View
+          key={idx}
+          style={[
+            styles.skeletonLine,
+            { width: idx === lines - 1 ? '68%' : '92%', height: 14, marginTop: 10 },
+          ]}
+        />
+      ))}
     </View>
   );
 }
@@ -545,5 +610,43 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     color: colors.blueDark,
+  },
+  tenantChip: {
+    flexShrink: 1,
+    paddingLeft: 8,
+    borderLeftWidth: 1,
+    borderLeftColor: colors.border,
+  },
+  tenantName: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.ink,
+  },
+  tenantRole: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.textMuted,
+    textTransform: 'capitalize',
+  },
+  iconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: radii.md,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  skeletonCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.xl,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    padding: spacing.base,
+  },
+  skeletonLine: {
+    borderRadius: radii.sm,
+    backgroundColor: colors.slateSoft,
   },
 });

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   Modal,
@@ -12,9 +12,11 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { orbynixApi } from '@/api/endpoints';
+import { useAuth } from '@/auth/AuthContext';
 import { useSmartPoll } from '@/hooks/useSmartPoll';
 import { API_BASE_URL } from '@/config/env';
-import type { CalendarEvent } from '@/types/api';
+import { isValidDateYmd, isValidTimeHm } from '@/lib/permissions';
+import type { CalendarEvent, Task } from '@/types/api';
 import {
   EmptyState,
   ErrorBanner,
@@ -22,35 +24,70 @@ import {
   PrimaryButton,
   ScreenHeader,
   SectionCard,
+  SkeletonCard,
+  StatusPill,
 } from '@/components/Ui';
 import { colors, radii, spacing } from '@/theme/tokens';
 
+type LayerFilter = 'all' | 'events' | 'tasks';
+
+type CalendarItem = {
+  id: string;
+  kind: 'event' | 'task';
+  title: string;
+  at: string;
+  subtitle: string;
+  rawEvent?: CalendarEvent;
+};
+
 export function CalendarScreen() {
   const navigation = useNavigation();
+  const { canAccess } = useAuth();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [loading, setLoading] = useState(Boolean(API_BASE_URL));
+  const [layer, setLayer] = useState<LayerFilter>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [title, setTitle] = useState('');
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [time, setTime] = useState('10:00');
   const [location, setLocation] = useState('');
   const [error, setError] = useState<string | null>(
     API_BASE_URL ? null : 'Production API URL is not configured.',
   );
 
+  const canCreate = canAccess('calendar', 'create');
+  const canDelete = canAccess('calendar', 'delete');
+  const canTasks = canAccess('projects_tasks', 'view');
+
   const load = useCallback(async (signal?: AbortSignal) => {
-    if (!API_BASE_URL) return;
-    try {
-      const payload = await orbynixApi.calendarEvents(signal);
-      if (!signal?.aborted) {
-        setEvents(payload.items);
-        setError(null);
-      }
-    } catch (err) {
-      if (!signal?.aborted) {
-        setError(err instanceof Error ? err.message : 'Calendar API unavailable.');
-      }
+    if (!API_BASE_URL) {
+      setLoading(false);
+      return;
     }
-  }, []);
+    const [eventsRes, tasksRes] = await Promise.allSettled([
+      orbynixApi.calendarEvents(signal),
+      canTasks ? orbynixApi.tasks(signal) : Promise.resolve(null),
+    ]);
+    if (signal?.aborted) return;
+
+    if (eventsRes.status === 'fulfilled') {
+      setEvents(eventsRes.value.items);
+      setError(null);
+    } else {
+      setError(
+        eventsRes.reason instanceof Error
+          ? eventsRes.reason.message
+          : 'Calendar API unavailable.',
+      );
+    }
+    if (tasksRes.status === 'fulfilled' && tasksRes.value) {
+      setTasks(tasksRes.value.items);
+    }
+    setLoading(false);
+  }, [canTasks]);
 
   useSmartPoll(load, 15000);
 
@@ -61,11 +98,23 @@ export function CalendarScreen() {
   }, [load]);
 
   const handleCreate = async () => {
-    if (!title.trim() || saving) return;
+    if (!title.trim()) {
+      Alert.alert('Missing title', 'Enter an event title.');
+      return;
+    }
+    if (!isValidDateYmd(date)) {
+      Alert.alert('Invalid date', 'Use YYYY-MM-DD format.');
+      return;
+    }
+    if (!isValidTimeHm(time)) {
+      Alert.alert('Invalid time', 'Use 24-hour HH:MM format (e.g. 14:30).');
+      return;
+    }
+    if (saving) return;
     setSaving(true);
     try {
-      const start = new Date(Date.now() + 3600000);
-      const end = new Date(start.getTime() + 1800000);
+      const start = new Date(`${date.trim()}T${time.trim()}:00`);
+      const end = new Date(start.getTime() + 30 * 60 * 1000);
       const created = await orbynixApi.createCalendarEvent({
         title: title.trim(),
         starts_at: start.toISOString(),
@@ -87,6 +136,7 @@ export function CalendarScreen() {
   };
 
   const handleDelete = (event: CalendarEvent) => {
+    if (!canDelete) return;
     Alert.alert('Delete event?', `Remove "${event.title}"?`, [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -101,6 +151,34 @@ export function CalendarScreen() {
       },
     ]);
   };
+
+  const items = useMemo<CalendarItem[]>(() => {
+    const out: CalendarItem[] = [];
+    if (layer === 'all' || layer === 'events') {
+      for (const e of events) {
+        out.push({
+          id: `event-${e.id}`,
+          kind: 'event',
+          title: e.title,
+          at: e.starts_at,
+          subtitle: `${new Date(e.starts_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · ${e.location || e.provider}`,
+          rawEvent: e,
+        });
+      }
+    }
+    if ((layer === 'all' || layer === 'tasks') && canTasks) {
+      for (const t of tasks.filter((x) => x.status !== 'done' && x.due_at)) {
+        out.push({
+          id: `task-${t.id}`,
+          kind: 'task',
+          title: t.title,
+          at: t.due_at,
+          subtitle: `Task deadline · ${t.assignee} (${t.priority})`,
+        });
+      }
+    }
+    return out.sort((a, b) => a.at.localeCompare(b.at));
+  }, [events, tasks, layer, canTasks]);
 
   return (
     <View style={styles.screen}>
@@ -118,40 +196,82 @@ export function CalendarScreen() {
         showsVerticalScrollIndicator={false}
       >
         <PageHeading
-          eyebrow="Time and commitments"
+          eyebrow="Shared agenda"
           title="Calendar"
-          description="Shared team events synced live with the website."
-          action={<PrimaryButton label="+ Add event" onPress={() => setModalOpen(true)} />}
+          description="Team events and task deadlines synced live with Web."
+          action={
+            canCreate ? (
+              <PrimaryButton label="+ Add event" onPress={() => setModalOpen(true)} />
+            ) : undefined
+          }
         />
 
-        <SectionCard title="Upcoming events" subtitle="Tenant-scoped production events">
+        <View style={styles.chips}>
+          {(['all', 'events', 'tasks'] as const)
+            .filter((k) => k !== 'tasks' || canTasks)
+            .map((k) => (
+              <Pressable
+                key={k}
+                onPress={() => setLayer(k)}
+                style={[styles.chip, layer === k && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, layer === k && styles.chipTextActive]}>
+                  {k === 'all' ? 'All items' : k === 'events' ? 'Team events' : 'Task deadlines'}
+                </Text>
+              </Pressable>
+            ))}
+        </View>
+
+        <SectionCard title="Upcoming schedule" subtitle="Sorted chronologically">
           {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
-          {events.length > 0 ? (
+          {loading ? (
             <View style={{ gap: 10 }}>
-              {events.map((event) => {
-                const start = new Date(event.starts_at);
+              <SkeletonCard lines={2} />
+              <SkeletonCard lines={2} />
+            </View>
+          ) : items.length > 0 ? (
+            <View style={{ gap: 10 }}>
+              {items.map((item) => {
+                const start = new Date(item.at);
                 const dateBadge = start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-                const timeStr = start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
                 return (
-                  <View key={event.id} style={styles.eventRow}>
-                    <View style={styles.dateTile}>
-                      <Text style={styles.dateText}>{dateBadge}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.eventTitle}>{event.title}</Text>
-                      <Text style={styles.eventMeta}>
-                        {timeStr} · {event.location || event.provider}
+                  <View key={item.id} style={styles.eventRow}>
+                    <View
+                      style={[
+                        styles.dateTile,
+                        item.kind === 'task' && { backgroundColor: colors.blueSoft },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.dateText,
+                          item.kind === 'task' && { color: colors.electric },
+                        ]}
+                      >
+                        {dateBadge}
                       </Text>
                     </View>
-                    <Pressable onPress={() => handleDelete(event)} hitSlop={8}>
-                      <Text style={styles.deleteText}>Delete</Text>
-                    </Pressable>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <StatusPill
+                          label={item.kind === 'task' ? 'Task' : 'Event'}
+                          tone={item.kind === 'task' ? 'blue' : 'purple'}
+                        />
+                      </View>
+                      <Text style={[styles.eventTitle, { marginTop: 4 }]}>{item.title}</Text>
+                      <Text style={styles.eventMeta}>{item.subtitle}</Text>
+                    </View>
+                    {item.kind === 'event' && canDelete && item.rawEvent ? (
+                      <Pressable onPress={() => handleDelete(item.rawEvent!)} hitSlop={8}>
+                        <Text style={styles.deleteText}>Delete</Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                 );
               })}
             </View>
           ) : !error ? (
-            <EmptyState body="No production calendar events found. Tap + Add event above." />
+            <EmptyState body="No scheduled events or deadlines yet." />
           ) : null}
         </SectionCard>
       </ScrollView>
@@ -167,6 +287,22 @@ export function CalendarScreen() {
               placeholderTextColor={colors.textMuted}
               style={styles.modalInput}
             />
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TextInput
+                value={date}
+                onChangeText={setDate}
+                placeholder="YYYY-MM-DD"
+                placeholderTextColor={colors.textMuted}
+                style={[styles.modalInput, { flex: 1.3 }]}
+              />
+              <TextInput
+                value={time}
+                onChangeText={setTime}
+                placeholder="HH:MM"
+                placeholderTextColor={colors.textMuted}
+                style={[styles.modalInput, { flex: 0.9 }]}
+              />
+            </View>
             <TextInput
               value={location}
               onChangeText={setLocation}
@@ -188,6 +324,11 @@ export function CalendarScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.canvas },
   content: { padding: spacing.base, paddingBottom: spacing.xxl },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: spacing.base },
+  chip: { borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: 12, paddingVertical: 7 },
+  chipActive: { backgroundColor: colors.blueSoft, borderColor: colors.electric },
+  chipText: { fontSize: 12, fontWeight: '700', color: colors.textSecondary },
+  chipTextActive: { color: colors.electric },
   eventRow: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.borderSubtle, padding: 14 },
   dateTile: { width: 52, height: 52, borderRadius: radii.lg, backgroundColor: colors.purpleSoft, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   dateText: { fontSize: 11, fontWeight: '900', color: colors.purpleText, textAlign: 'center' },

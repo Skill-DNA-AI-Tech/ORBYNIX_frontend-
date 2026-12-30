@@ -15,7 +15,16 @@ import { useAuth } from '@/auth/AuthContext';
 import { orbynixApi } from '@/api/endpoints';
 import { Logo } from '@/components/Logo';
 import { PrimaryButton } from '@/components/Ui';
-import { APP_VERSION_CODE, APP_VERSION_NAME, DOWNLOAD_PAGE_URL, SITE_URL } from '@/config/env';
+import { BUSINESS_MODELS, isValidEmail } from '@/lib/permissions';
+import {
+  API_BASE_URL,
+  APP_ENV,
+  APP_VERSION_CODE,
+  APP_VERSION_NAME,
+  DOWNLOAD_PAGE_URL,
+  GIT_COMMIT,
+  SITE_URL,
+} from '@/config/env';
 import { colors, radii, spacing } from '@/theme/tokens';
 
 export function LoginScreen() {
@@ -23,6 +32,7 @@ export function LoginScreen() {
   const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>('login');
   const [fullName, setFullName] = useState('');
   const [companyName, setCompanyName] = useState('');
+  const [businessModel, setBusinessModel] = useState<string>('corporate_office');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -33,24 +43,43 @@ export function LoginScreen() {
     clearExpiredNotice();
     setError(null);
     setInfoMsg(null);
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!isValidEmail(cleanEmail)) {
+      setError('Enter a valid work email address.');
+      return;
+    }
+    if (mode !== 'forgot' && password.length < (mode === 'signup' ? 8 : 1)) {
+      setError(
+        mode === 'signup'
+          ? 'Password must be at least 8 characters.'
+          : 'Enter your password.',
+      );
+      return;
+    }
+    if (mode === 'signup' && (!fullName.trim() || !companyName.trim())) {
+      setError('Full name and company name are required.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       if (mode === 'forgot') {
         const res = await orbynixApi.forgotPassword(
-          email.trim().toLowerCase(),
+          cleanEmail,
           SITE_URL ? `${SITE_URL}/reset-password` : null,
         );
         setInfoMsg(res.message);
       } else if (mode === 'signup') {
         await signUp({
-          email,
+          email: cleanEmail,
           password,
-          full_name: fullName,
-          company_name: companyName,
-          business_model: 'corporate_office',
+          full_name: fullName.trim(),
+          company_name: companyName.trim(),
+          business_model: businessModel,
         });
       } else {
-        await signIn(email, password);
+        await signIn(cleanEmail, password);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
@@ -73,10 +102,10 @@ export function LoginScreen() {
             </Text>
             <Text style={styles.subtitle}>
               {mode === 'login'
-                ? 'Sign in with your Supabase Auth workspace account.'
+                ? 'Sign in with your ORBYNIX workspace account (same credentials as Web).'
                 : mode === 'signup'
-                  ? 'Register your Corporate Office workspace as Owner.'
-                  : 'Enter your work email to receive a reset link.'}
+                  ? 'Register your trial company workspace as Owner.'
+                  : 'Enter your work email to receive a password reset link.'}
             </Text>
 
             {infoMsg ? (
@@ -118,6 +147,25 @@ export function LoginScreen() {
                       style={styles.input}
                     />
                   </View>
+                  <View>
+                    <Text style={styles.label}>Business model preset</Text>
+                    <View style={styles.presetGrid}>
+                      {BUSINESS_MODELS.map((preset) => {
+                        const active = businessModel === preset.value;
+                        return (
+                          <Pressable
+                            key={preset.value}
+                            onPress={() => setBusinessModel(preset.value)}
+                            style={[styles.presetChip, active && styles.presetChipActive]}
+                          >
+                            <Text style={[styles.presetText, active && styles.presetTextActive]}>
+                              {preset.label.split(' (')[0]}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
                 </>
               ) : null}
 
@@ -137,7 +185,9 @@ export function LoginScreen() {
 
               {mode !== 'forgot' ? (
                 <View>
-                  <Text style={styles.label}>Password</Text>
+                  <Text style={styles.label}>
+                    Password{mode === 'signup' ? ' (min 8 characters)' : ''}
+                  </Text>
                   <TextInput
                     value={password}
                     onChangeText={setPassword}
@@ -193,7 +243,11 @@ export function LoginScreen() {
 
           <View style={styles.footer}>
             <Text style={styles.versionText}>
-              ORBYNIX Android · v{APP_VERSION_NAME} (build {APP_VERSION_CODE})
+              ORBYNIX Android · v{APP_VERSION_NAME} (build {APP_VERSION_CODE}) · {APP_ENV.toUpperCase()}
+              {GIT_COMMIT ? ` · ${GIT_COMMIT.slice(0, 7)}` : ''}
+            </Text>
+            <Text numberOfLines={1} style={styles.apiText}>
+              {API_BASE_URL || 'API URL not configured'}
             </Text>
             {DOWNLOAD_PAGE_URL ? (
               <Pressable onPress={() => void Linking.openURL(DOWNLOAD_PAGE_URL)} hitSlop={8}>
@@ -221,9 +275,22 @@ const styles = StyleSheet.create({
   form: { marginTop: spacing.lg, gap: spacing.md },
   label: { fontSize: 12, fontWeight: '700', color: colors.textBody, marginBottom: 6 },
   input: { borderWidth: 1, borderColor: colors.border, borderRadius: radii.lg, paddingHorizontal: 14, paddingVertical: 11, fontSize: 14, color: colors.ink },
+  presetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  presetChip: {
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  presetChipActive: { backgroundColor: colors.blueSoft, borderColor: colors.electric },
+  presetText: { fontSize: 11, fontWeight: '700', color: colors.textSecondary },
+  presetTextActive: { color: colors.electric },
   forgotText: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
   switchText: { fontSize: 12, fontWeight: '700', color: colors.electric },
-  footer: { marginTop: spacing.xl, alignItems: 'center', gap: 8 },
-  versionText: { fontSize: 11, fontWeight: '600', color: colors.textOnDarkMuted },
-  downloadLink: { fontSize: 12, fontWeight: '700', color: '#60a5fa' },
+  footer: { marginTop: spacing.xl, alignItems: 'center', gap: 5 },
+  versionText: { fontSize: 11, fontWeight: '700', color: colors.textOnDarkMuted },
+  apiText: { fontSize: 10, color: 'rgba(203,213,225,0.68)', maxWidth: '90%' },
+  downloadLink: { fontSize: 12, fontWeight: '700', color: '#60a5fa', marginTop: 4 },
 });

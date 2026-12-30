@@ -39,10 +39,12 @@ const config: ExpoConfig = {
   web: {
     favicon: './assets/favicon.png',
   },
-  plugins: ['expo-secure-store'],
+  plugins: ['expo-secure-store', 'expo-asset'],
   extra: {
     apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? '',
     siteUrl: process.env.EXPO_PUBLIC_SITE_URL ?? '',
+    appEnv: process.env.EXPO_PUBLIC_APP_ENV ?? '',
+    gitCommit: process.env.EXPO_PUBLIC_GIT_COMMIT ?? '',
     versionCode: ANDROID_VERSION_CODE,
   },
 };

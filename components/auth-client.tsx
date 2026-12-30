@@ -138,6 +138,47 @@ export async function apiFetch<T>(
   return res.json() as Promise<T>;
 }
 
+export async function apiFetchText(
+  path: string,
+  options: RequestInit = {},
+  retry = true,
+): Promise<string> {
+  if (!API_BASE_URL) {
+    throw new Error('Production API URL is not configured.');
+  }
+  const tokens = readTokens();
+  const headers = new Headers(options.headers || {});
+  if (tokens?.access_token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${tokens.access_token}`);
+  }
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers,
+    cache: 'no-store',
+  });
+  if (res.status === 401 && retry && tokens?.refresh_token && !path.startsWith('/api/v1/auth/')) {
+    const refreshRes = await fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: tokens.refresh_token }),
+    });
+    if (refreshRes.ok) {
+      const refreshed = (await refreshRes.json()) as StoredTokens;
+      writeTokens({
+        access_token: refreshed.access_token,
+        refresh_token: refreshed.refresh_token,
+        expires_at: refreshed.expires_at ?? null,
+      });
+      return apiFetchText(path, options, false);
+    }
+    writeTokens(null);
+  }
+  if (!res.ok) {
+    throw new Error(`${path} returned ${res.status}`);
+  }
+  return res.text();
+}
+
 type AuthContextValue = {
   profile: MeProfile | null;
   loading: boolean;

@@ -3,15 +3,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useAuth } from '@/auth/AuthContext';
-import type { ModuleKey, RootStackParamList } from '@/types/navigation';
+import type { RootStackParamList } from '@/types/navigation';
 import {
-  BoxIcon,
   CalendarIcon,
-  ChartIcon,
   ChevronRightIcon,
   InboxIcon,
   SettingsIcon,
-  SparkleIcon,
   TasksIcon,
   UsersIcon,
 } from '@/components/AppIcons';
@@ -19,6 +16,16 @@ import { PageHeading, PrimaryButton, ScreenHeader, SectionCard, StatusPill } fro
 import { colors, radii, spacing } from '@/theme/tokens';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
+
+// Strictly keep unbuilt roadmap modules hidden from end-user menus.
+const HIDDEN_ROADMAP_MODULES = new Set([
+  'finance',
+  'inventory',
+  'hr_attendance',
+  'ai_assistant',
+  'workshops',
+  'reports',
+]);
 
 export function MoreMenuScreen() {
   const navigation = useNavigation<Nav>();
@@ -42,46 +49,22 @@ export function MoreMenuScreen() {
     {
       key: 'calendar',
       label: 'Calendar',
-      subtitle: 'Shared team events',
+      subtitle: 'Shared events, deadlines & meetings',
       icon: <CalendarIcon color={colors.purpleText} size={18} />,
       onPress: () => navigation.navigate('Calendar'),
     },
     {
       key: 'inbox',
       label: 'Inbox',
-      subtitle: 'Email integration setup',
+      subtitle: 'Unified @mentions & activity notifications',
       icon: <InboxIcon color={colors.electric} size={18} />,
       onPress: () => navigation.navigate('Inbox'),
     },
-    {
-      key: 'finance',
-      label: 'Finance',
-      subtitle: 'Cash flow & invoices',
-      icon: <ChartIcon color={colors.greenText} size={18} />,
-      onPress: () => navigation.navigate('ModulePlaceholder', { section: 'Finance' as ModuleKey }),
-    },
-    {
-      key: 'inventory',
-      label: 'Inventory',
-      subtitle: 'Stock levels & suppliers',
-      icon: <BoxIcon color={colors.orangeText} size={18} />,
-      onPress: () => navigation.navigate('ModulePlaceholder', { section: 'Inventory' as ModuleKey }),
-    },
-    {
-      key: 'hr_attendance',
-      label: 'HR & Attendance',
-      subtitle: 'Team directory & shifts',
-      icon: <UsersIcon color={colors.electric} size={18} />,
-      onPress: () => navigation.navigate('ModulePlaceholder', { section: 'Employees' as ModuleKey }),
-    },
-    {
-      key: 'ai_assistant',
-      label: 'AI Assistant',
-      subtitle: 'Your intelligent co-pilot',
-      icon: <SparkleIcon color={colors.purpleText} size={18} />,
-      onPress: () => navigation.navigate('ModulePlaceholder', { section: 'AI Assistant' as ModuleKey }),
-    },
-  ].filter((item) => item.key === 'inbox' || canAccess(item.key, 'view'));
+  ].filter(
+    (item) =>
+      !HIDDEN_ROADMAP_MODULES.has(item.key) &&
+      (item.key === 'inbox' || canAccess(item.key, 'view')),
+  );
 
   return (
     <View style={styles.screen}>
@@ -90,7 +73,7 @@ export function MoreMenuScreen() {
         <PageHeading
           eyebrow={session?.companyName || 'Workspace'}
           title="All modules"
-          description="Cards are dynamically toggled & renamed by your Super Admin."
+          description="Only active, production-backed modules enabled by your admin appear here."
         />
 
         <View style={{ marginBottom: spacing.base, flexDirection: 'row', gap: 8 }}>
