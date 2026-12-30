@@ -248,7 +248,7 @@ export function Shell({
   requireAuth?: boolean;
 }) {
   const pathname = usePathname() || '/';
-  const { profile, loading } = useAuth();
+  const { profile, loading, authError } = useAuth();
   const links = useVisibleLinks().slice(0, 5);
   return (
     <div className="min-h-screen bg-[#f7f9fc] pb-16 text-ink dark:bg-slate-950 dark:text-slate-100 lg:pb-0">
@@ -270,6 +270,11 @@ export function Shell({
                 <p className="mt-2 text-sm text-slate-500">
                   Your session has expired or you are not signed in yet. Sign in to load live data from your company workspace.
                 </p>
+                {authError && (
+                  <div className="mt-4 rounded-xl border border-orange-200 bg-orange-50 p-3 text-xs font-bold text-orange-700">
+                    Reason: {authError}
+                  </div>
+                )}
                 <div className="mt-5 flex flex-wrap gap-3">
                   <Link href="/login" className="rounded-xl bg-electric px-5 py-2.5 text-xs font-bold text-white">
                     Sign in

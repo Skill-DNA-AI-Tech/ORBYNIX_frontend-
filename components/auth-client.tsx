@@ -182,6 +182,7 @@ export async function apiFetchText(
 type AuthContextValue = {
   profile: MeProfile | null;
   loading: boolean;
+  authError: string | null;
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void>;
   signup: (payload: {
@@ -192,7 +193,7 @@ type AuthContextValue = {
     business_model: string;
   }) => Promise<void>;
   logout: () => Promise<void>;
-  refreshProfile: () => Promise<void>;
+  refreshProfile: (throwOnError?: boolean) => Promise<void>;
   getCard: (key: string) => ResolvedCard | undefined;
   canAccess: (key: string, action?: 'view' | 'create' | 'edit' | 'delete') => boolean;
 };
@@ -202,9 +203,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<MeProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
   const mountedRef = useRef(true);
 
-  const refreshProfile = useCallback(async () => {
+  const refreshProfile = useCallback(async (throwOnError = false) => {
     const tokens = readTokens();
     if (!tokens?.access_token || !API_BASE_URL) {
       if (mountedRef.current) setProfile(null);
@@ -212,16 +214,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       const me = await apiFetch<MeProfile>('/api/v1/me');
-      if (mountedRef.current) setProfile(me);
-    } catch {
+      if (mountedRef.current) {
+        setProfile(me);
+        setAuthError(null);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to verify session';
       writeTokens(null);
-      if (mountedRef.current) setProfile(null);
+      if (mountedRef.current) {
+        setProfile(null);
+        setAuthError(message);
+      }
+      if (throwOnError) {
+        throw err;
+      }
     }
   }, []);
 
   useEffect(() => {
     mountedRef.current = true;
-    void refreshProfile().finally(() => {
+    void refreshProfile(false).finally(() => {
       if (mountedRef.current) setLoading(false);
     });
     return () => {
@@ -231,6 +243,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string) => {
+      setAuthError(null);
       const session = await apiFetch<StoredTokens>('/api/v1/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
@@ -240,7 +253,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refresh_token: session.refresh_token,
         expires_at: session.expires_at ?? null,
       });
-      await refreshProfile();
+      await refreshProfile(true);
     },
     [refreshProfile],
   );
@@ -253,6 +266,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       company_name: string;
       business_model: string;
     }) => {
+      setAuthError(null);
       const session = await apiFetch<StoredTokens>('/api/v1/auth/signup', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -262,7 +276,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refresh_token: session.refresh_token,
         expires_at: session.expires_at ?? null,
       });
-      await refreshProfile();
+      await refreshProfile(true);
     },
     [refreshProfile],
   );
@@ -277,6 +291,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     writeTokens(null);
     setProfile(null);
+    setAuthError(null);
   }, []);
 
   const getCard = useCallback(
@@ -300,6 +315,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     () => ({
       profile,
       loading,
+      authError,
       isAuthenticated: Boolean(profile),
       login,
       signup,
@@ -308,7 +324,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       getCard,
       canAccess,
     }),
-    [profile, loading, login, signup, logout, refreshProfile, getCard, canAccess],
+    [profile, loading, authError, login, signup, logout, refreshProfile, getCard, canAccess],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
