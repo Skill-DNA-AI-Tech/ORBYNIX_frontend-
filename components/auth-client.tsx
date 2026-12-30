@@ -183,6 +183,7 @@ type AuthContextValue = {
   profile: MeProfile | null;
   loading: boolean;
   authError: string | null;
+  needsOnboarding: boolean;
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void>;
   signup: (payload: {
@@ -191,6 +192,11 @@ type AuthContextValue = {
     full_name: string;
     company_name: string;
     business_model: string;
+  }) => Promise<void>;
+  bootstrapWorkspace: (payload: {
+    company_name: string;
+    full_name?: string;
+    business_model?: string;
   }) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: (throwOnError?: boolean) => Promise<void>;
@@ -204,12 +210,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<MeProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [needsOnboarding, setNeedsOnboarding] = useState(false);
   const mountedRef = useRef(true);
 
   const refreshProfile = useCallback(async (throwOnError = false) => {
     const tokens = readTokens();
     if (!tokens?.access_token || !API_BASE_URL) {
-      if (mountedRef.current) setProfile(null);
+      if (mountedRef.current) {
+        setProfile(null);
+        setNeedsOnboarding(false);
+      }
       return;
     }
     try {
@@ -217,12 +227,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (mountedRef.current) {
         setProfile(me);
         setAuthError(null);
+        setNeedsOnboarding(false);
       }
     } catch (err) {
+      const status = (err as { status?: number })?.status;
       const message = err instanceof Error ? err.message : 'Unable to verify session';
+      // Keep the valid Supabase token when the user simply needs to create their workspace!
+      if (status === 403 && message.toLowerCase().includes('no active company workspace membership')) {
+        if (mountedRef.current) {
+          setProfile(null);
+          setNeedsOnboarding(true);
+          setAuthError(message);
+        }
+        if (throwOnError) throw err;
+        return;
+      }
       writeTokens(null);
       if (mountedRef.current) {
         setProfile(null);
+        setNeedsOnboarding(false);
         setAuthError(message);
       }
       if (throwOnError) {
@@ -244,6 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(
     async (email: string, password: string) => {
       setAuthError(null);
+      setNeedsOnboarding(false);
       const session = await apiFetch<StoredTokens>('/api/v1/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
@@ -267,6 +291,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       business_model: string;
     }) => {
       setAuthError(null);
+      setNeedsOnboarding(false);
       const session = await apiFetch<StoredTokens>('/api/v1/auth/signup', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -281,6 +306,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [refreshProfile],
   );
 
+  const bootstrapWorkspace = useCallback(
+    async (payload: { company_name: string; full_name?: string; business_model?: string }) => {
+      setAuthError(null);
+      const me = await apiFetch<MeProfile>('/api/v1/auth/bootstrap-workspace', {
+        method: 'POST',
+        body: JSON.stringify({
+          company_name: payload.company_name.trim(),
+          full_name: payload.full_name?.trim() || undefined,
+          business_model: payload.business_model || 'corporate_office',
+        }),
+      });
+      if (mountedRef.current) {
+        setProfile(me);
+        setNeedsOnboarding(false);
+        setAuthError(null);
+      }
+    },
+    [],
+  );
+
   const logout = useCallback(async () => {
     try {
       if (readTokens()?.access_token) {
@@ -292,6 +337,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     writeTokens(null);
     setProfile(null);
     setAuthError(null);
+    setNeedsOnboarding(false);
   }, []);
 
   const getCard = useCallback(
@@ -316,15 +362,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       profile,
       loading,
       authError,
+      needsOnboarding,
       isAuthenticated: Boolean(profile),
       login,
       signup,
+      bootstrapWorkspace,
       logout,
       refreshProfile,
       getCard,
       canAccess,
     }),
-    [profile, loading, authError, login, signup, logout, refreshProfile, getCard, canAccess],
+    [profile, loading, authError, needsOnboarding, login, signup, bootstrapWorkspace, logout, refreshProfile, getCard, canAccess],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
