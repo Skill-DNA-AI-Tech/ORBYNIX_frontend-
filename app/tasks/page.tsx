@@ -7,13 +7,20 @@ import { SectionCard, Shell } from '@/components/ui';
 type Task = {
   id: string;
   title: string;
+  description?: string;
   status: 'todo' | 'in_progress' | 'blocked' | 'done';
   priority: 'low' | 'medium' | 'high' | 'urgent';
   assignee: string;
   due_at: string;
+  project_id?: string | null;
+  customer_id?: string | null;
+  channel_id?: string | null;
+  source_message_id?: string | null;
+  labels?: string[];
 };
 type Member = { user_id: string; display_name: string; role: string };
 type Project = { id: string; name: string; key: string; status: string };
+type CustomerLite = { id: string; name: string };
 type Subtask = { id: string; title: string; is_done: boolean };
 type Comment = { id: string; author_name: string; body: string; created_at: string };
 
@@ -30,6 +37,7 @@ export default function TasksPage() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [customers, setCustomers] = useState<CustomerLite[]>([]);
   const [filterPriority, setFilterPriority] = useState('all');
   const [filterAssignee, setFilterAssignee] = useState('all');
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
@@ -40,6 +48,9 @@ export default function TasksPage() {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState('');
+  const [taskDesc, setTaskDesc] = useState('');
+  const [taskProjectId, setTaskProjectId] = useState('');
+  const [taskCustomerId, setTaskCustomerId] = useState('');
   const [assignee, setAssignee] = useState('');
   const [priority, setPriority] = useState<Task['priority']>('medium');
   const [dueDate, setDueDate] = useState(() => new Date(Date.now() + 86400000).toISOString().slice(0, 10));
@@ -53,10 +64,11 @@ export default function TasksPage() {
 
   const loadAll = useCallback(async () => {
     if (!profile) return;
-    const [tRes, mRes, pRes] = await Promise.allSettled([
+    const [tRes, mRes, pRes, cRes] = await Promise.allSettled([
       apiFetch<{ items: Task[] }>('/api/v1/tasks'),
       apiFetch<{ items: Member[] }>('/api/v1/members'),
       apiFetch<{ items: Project[] }>('/api/v1/projects'),
+      apiFetch<{ items: CustomerLite[] }>('/api/v1/customers'),
     ]);
     if (tRes.status === 'fulfilled') setTasks(tRes.value.items || []);
     if (mRes.status === 'fulfilled') {
@@ -65,6 +77,7 @@ export default function TasksPage() {
       setAssignee((prev) => prev || list[0]?.display_name || profile.display_name);
     }
     if (pRes.status === 'fulfilled') setProjects(pRes.value.items || []);
+    if (cRes.status === 'fulfilled') setCustomers(cRes.value.items || []);
   }, [profile]);
 
   useEffect(() => {
@@ -91,14 +104,20 @@ export default function TasksPage() {
         method: 'POST',
         body: JSON.stringify({
           title: title.trim(),
+          description: taskDesc.trim(),
           assignee: assignee || profile?.display_name || 'Team',
           priority,
           status: 'todo',
           due_at: new Date(`${dueDate}T12:00:00Z`).toISOString(),
+          project_id: taskProjectId || null,
+          customer_id: taskCustomerId || null,
         }),
       });
       setTasks((prev) => [...prev, created]);
       setTitle('');
+      setTaskDesc('');
+      setTaskProjectId('');
+      setTaskCustomerId('');
       setShowCreate(false);
       setError(null);
     } catch (err) {
@@ -136,39 +155,55 @@ export default function TasksPage() {
 
   async function deleteTask(task: Task) {
     if (!window.confirm(`Delete task "${task.title}"?`)) return;
-    await apiFetch(`/api/v1/tasks/${task.id}`, { method: 'DELETE' });
-    setTasks((prev) => prev.filter((t) => t.id !== task.id));
-    if (selectedTask?.id === task.id) setSelectedTask(null);
+    try {
+      await apiFetch(`/api/v1/tasks/${task.id}`, { method: 'DELETE' });
+      setTasks((prev) => prev.filter((t) => t.id !== task.id));
+      if (selectedTask?.id === task.id) setSelectedTask(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Delete failed');
+    }
   }
 
   async function addSubtask(e: FormEvent) {
     e.preventDefault();
     if (!selectedTask || !newSubtask.trim()) return;
-    const s = await apiFetch<Subtask>(`/api/v1/tasks/${selectedTask.id}/subtasks`, {
-      method: 'POST',
-      body: JSON.stringify({ title: newSubtask.trim() }),
-    });
-    setSubtasks((prev) => [...prev, s]);
-    setNewSubtask('');
+    try {
+      const s = await apiFetch<Subtask>(`/api/v1/tasks/${selectedTask.id}/subtasks`, {
+        method: 'POST',
+        body: JSON.stringify({ title: newSubtask.trim() }),
+      });
+      setSubtasks((prev) => [...prev, s]);
+      setNewSubtask('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add subtask');
+    }
   }
 
   async function toggleSubtask(s: Subtask) {
-    const updated = await apiFetch<Subtask>(`/api/v1/subtasks/${s.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ is_done: !s.is_done }),
-    });
-    setSubtasks((prev) => prev.map((x) => (x.id === s.id ? updated : x)));
+    try {
+      const updated = await apiFetch<Subtask>(`/api/v1/subtasks/${s.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_done: !s.is_done }),
+      });
+      setSubtasks((prev) => prev.map((x) => (x.id === s.id ? updated : x)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update subtask');
+    }
   }
 
   async function addComment(e: FormEvent) {
     e.preventDefault();
     if (!selectedTask || !newComment.trim()) return;
-    const c = await apiFetch<Comment>('/api/v1/comments', {
-      method: 'POST',
-      body: JSON.stringify({ entity_type: 'task', entity_id: selectedTask.id, body: newComment.trim() }),
-    });
-    setComments((prev) => [...prev, c]);
-    setNewComment('');
+    try {
+      const c = await apiFetch<Comment>('/api/v1/comments', {
+        method: 'POST',
+        body: JSON.stringify({ entity_type: 'task', entity_id: selectedTask.id, body: newComment.trim() }),
+      });
+      setComments((prev) => [...prev, c]);
+      setNewComment('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not post comment');
+    }
   }
 
   const visibleTasks = useMemo(
@@ -243,21 +278,34 @@ export default function TasksPage() {
         </div>
 
         {showCreate && (
-          <form onSubmit={(e) => void handleCreateTask(e)} className="mt-5 grid gap-3 rounded-2xl border border-blue-100 bg-white p-5 sm:grid-cols-2 lg:grid-cols-5 dark:border-slate-800 dark:bg-slate-900">
-            <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Task title" className="rounded-xl border border-slate-200 px-3.5 py-2 text-sm lg:col-span-2 dark:border-slate-700 dark:bg-slate-800" />
-            <select value={assignee} onChange={(e) => setAssignee(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
-              {members.map((m) => <option key={m.user_id} value={m.display_name}>{m.display_name}</option>)}
-              {!members.length && <option value={profile?.display_name || 'Team'}>{profile?.display_name || 'Team'}</option>}
-            </select>
-            <select value={priority} onChange={(e) => setPriority(e.target.value as Task['priority'])} className="rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="urgent">Urgent</option>
-            </select>
-            <div className="flex gap-2">
-              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-slate-200 px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
-              <button type="submit" className="rounded-xl bg-ink px-4 py-2 text-xs font-bold text-white">Add</button>
+          <form onSubmit={(e) => void handleCreateTask(e)} className="mt-5 space-y-3 rounded-2xl border border-blue-100 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Task title" className="rounded-xl border border-slate-200 px-3.5 py-2 text-sm lg:col-span-2 dark:border-slate-700 dark:bg-slate-800" />
+              <select value={assignee} onChange={(e) => setAssignee(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
+                {members.map((m) => <option key={m.user_id} value={m.display_name}>{m.display_name}</option>)}
+                {!members.length && <option value={profile?.display_name || 'Team'}>{profile?.display_name || 'Team'}</option>}
+              </select>
+              <select value={priority} onChange={(e) => setPriority(e.target.value as Task['priority'])} className="rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </select>
+              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="rounded-xl border border-slate-200 px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800" />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <input value={taskDesc} onChange={(e) => setTaskDesc(e.target.value)} placeholder="Description (optional)" className="rounded-xl border border-slate-200 px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+              <select value={taskProjectId} onChange={(e) => setTaskProjectId(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800">
+                <option value="">No project linked</option>
+                {projects.map((p) => <option key={p.id} value={p.id}>{p.key} · {p.name}</option>)}
+              </select>
+              <div className="flex gap-2">
+                <select value={taskCustomerId} onChange={(e) => setTaskCustomerId(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800">
+                  <option value="">No customer linked</option>
+                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+                <button type="submit" className="rounded-xl bg-ink px-5 py-2 text-xs font-bold text-white">Add</button>
+              </div>
             </div>
           </form>
         )}
@@ -344,6 +392,11 @@ export default function TasksPage() {
                 <button type="button" onClick={() => setSelectedTask(null)} className="text-sm font-bold text-slate-400">✕</button>
               </div>
               <p className="mt-1 text-xs text-slate-400">{selectedTask.assignee} · Due {new Date(selectedTask.due_at).toLocaleDateString()}</p>
+              {selectedTask.description && (
+                <p className="mt-3 whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  {selectedTask.description}
+                </p>
+              )}
 
               <div className="mt-4 flex flex-wrap gap-2">
                 {COLUMNS.map((c) => (

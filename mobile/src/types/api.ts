@@ -20,15 +20,25 @@ export interface Customer {
   status: 'lead' | 'qualified' | 'active' | 'at_risk' | 'churned' | 'inactive' | string;
   industry: string;
   health_score: number;
+  next_follow_up_at?: string | null;
+  annual_value?: number;
 }
 
 export interface Task {
   id: string;
   title: string;
+  description?: string;
   status: 'todo' | 'in_progress' | 'blocked' | 'done' | string;
   priority: 'low' | 'medium' | 'high' | 'urgent' | string;
   assignee: string;
   due_at: string;
+  project_id?: string | null;
+  customer_id?: string | null;
+  channel_id?: string | null;
+  source_message_id?: string | null;
+  labels?: string[];
+  estimate_hours?: number | null;
+  position?: number;
 }
 
 export interface ActionableFocusItem {
@@ -121,7 +131,15 @@ export interface Defect {
   reporter_name: string;
   assignee_name?: string | null;
   repro_steps?: string | null;
+  expected_behavior?: string | null;
+  actual_behavior?: string | null;
   environment?: string | null;
+  linked_channel_id?: string | null;
+  linked_task_id?: string | null;
+  project_id?: string | null;
+  customer_id?: string | null;
+  source_message_id?: string | null;
+  target_date?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -177,20 +195,29 @@ export interface Message {
   sender_id: string;
   sender_name: string;
   body: string;
+  parent_message_id?: string | null;
+  edited_at?: string | null;
+  is_deleted?: boolean;
+  is_pinned?: boolean;
   created_at: string;
 }
 
 export interface MessageCreate {
   body: string;
+  parent_message_id?: string | null;
 }
 
 export interface CalendarEvent {
   id: string;
   title: string;
+  description?: string;
   starts_at: string;
   ends_at: string;
   location?: string | null;
+  meeting_url?: string | null;
   provider: string;
+  project_id?: string | null;
+  customer_id?: string | null;
 }
 
 export interface Integration {

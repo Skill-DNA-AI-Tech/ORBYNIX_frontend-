@@ -59,23 +59,29 @@ export default function CalendarPage() {
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     if (!title.trim()) return;
-    const start = new Date(`${date}T${time}:00`);
-    const end = new Date(start.getTime() + 30 * 60 * 1000);
-    const meeting = await apiFetch<{ meeting_url: string }>('/api/v1/meetings/instant', { method: 'POST' });
-    await apiFetch('/api/v1/calendar/events', {
-      method: 'POST',
-      body: JSON.stringify({
-        title: title.trim(),
-        starts_at: start.toISOString(),
-        ends_at: end.toISOString(),
-        location: location.trim() || meeting.meeting_url,
-        provider: 'internal',
-      }),
-    });
-    setTitle('');
-    setLocation('');
-    setShowForm(false);
-    await load();
+    setError(null);
+    try {
+      const start = new Date(`${date}T${time}:00`);
+      const end = new Date(start.getTime() + 30 * 60 * 1000);
+      const meeting = await apiFetch<{ meeting_url: string }>('/api/v1/meetings/instant', { method: 'POST' });
+      await apiFetch('/api/v1/calendar/events', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: title.trim(),
+          starts_at: start.toISOString(),
+          ends_at: end.toISOString(),
+          location: location.trim() || 'Online meeting',
+          meeting_url: meeting.meeting_url,
+          provider: 'internal',
+        }),
+      });
+      setTitle('');
+      setLocation('');
+      setShowForm(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create event');
+    }
   }
 
   async function handleRsvp(eventId: string, status: 'going' | 'maybe' | 'declined') {
@@ -87,8 +93,12 @@ export default function CalendarPage() {
 
   async function handleDelete(eventId: string) {
     if (!window.confirm('Delete this event?')) return;
-    await apiFetch(`/api/v1/calendar/events/${eventId}`, { method: 'DELETE' });
-    setItems((prev) => prev.filter((i) => i.id !== eventId));
+    try {
+      await apiFetch(`/api/v1/calendar/events/${eventId}`, { method: 'DELETE' });
+      setItems((prev) => prev.filter((i) => i.id !== eventId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete event');
+    }
   }
 
   async function handleExportIcs() {
@@ -177,6 +187,14 @@ export default function CalendarPage() {
                   <p className="mt-0.5 text-xs text-slate-400">
                     {new Date(item.starts_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                     {item.location ? ` · ${item.location}` : ''}
+                    {item.meeting_url && (
+                      <>
+                        {' · '}
+                        <a href={item.meeting_url} target="_blank" rel="noopener noreferrer" className="font-bold text-emerald-600 hover:underline">
+                          Join call →
+                        </a>
+                      </>
+                    )}
                   </p>
                 </div>
                 {item.layer === 'event' && (

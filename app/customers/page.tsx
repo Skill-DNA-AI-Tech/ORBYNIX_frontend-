@@ -93,35 +93,47 @@ export default function CustomersPage() {
   }
 
   async function updateStage(c: Customer, next: Customer['status']) {
-    const updated = await apiFetch<Customer>(`/api/v1/customers/${c.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status: next }),
-    });
-    setCustomers((prev) => prev.map((x) => (x.id === c.id ? updated : x)));
-    if (selected?.id === c.id) setSelected(updated);
+    try {
+      const updated = await apiFetch<Customer>(`/api/v1/customers/${c.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: next }),
+      });
+      setCustomers((prev) => prev.map((x) => (x.id === c.id ? updated : x)));
+      if (selected?.id === c.id) setSelected(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Stage update failed');
+    }
   }
 
   async function addNote(e: FormEvent) {
     e.preventDefault();
     if (!selected || !noteBody.trim()) return;
-    await apiFetch(`/api/v1/customers/${selected.id}/notes`, {
-      method: 'POST',
-      body: JSON.stringify({ kind: 'note', body: noteBody.trim() }),
-    });
-    setNoteBody('');
-    await loadWorkspace(selected.id);
+    try {
+      await apiFetch(`/api/v1/customers/${selected.id}/notes`, {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'note', body: noteBody.trim() }),
+      });
+      setNoteBody('');
+      await loadWorkspace(selected.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to add note');
+    }
   }
 
   async function addContact(e: FormEvent) {
     e.preventDefault();
     if (!selected || !contactName.trim()) return;
-    await apiFetch(`/api/v1/customers/${selected.id}/contacts`, {
-      method: 'POST',
-      body: JSON.stringify({ name: contactName.trim(), email: contactEmail.trim() || null }),
-    });
-    setContactName('');
-    setContactEmail('');
-    await loadWorkspace(selected.id);
+    try {
+      await apiFetch(`/api/v1/customers/${selected.id}/contacts`, {
+        method: 'POST',
+        body: JSON.stringify({ name: contactName.trim(), email: contactEmail.trim() || null }),
+      });
+      setContactName('');
+      setContactEmail('');
+      await loadWorkspace(selected.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to add contact');
+    }
   }
 
   return (
@@ -176,7 +188,7 @@ export default function CustomersPage() {
                       {PIPELINE.map((st) => <option key={st} value={st}>{st.replace('_', ' ')}</option>)}
                     </select>
                     {canDelete && (
-                      <button type="button" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Delete ${c.name}?`)) void apiFetch(`/api/v1/customers/${c.id}`, { method: 'DELETE' }).then(() => setCustomers((p) => p.filter((x) => x.id !== c.id))); }} className="text-xs font-bold text-red-500">
+                      <button type="button" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Delete ${c.name}?`)) void apiFetch(`/api/v1/customers/${c.id}`, { method: 'DELETE' }).then(() => { setCustomers((p) => p.filter((x) => x.id !== c.id)); if (selected?.id === c.id) setSelected(null); }).catch((err) => setError(err instanceof Error ? err.message : 'Delete failed')); }} className="text-xs font-bold text-red-500">
                         Delete
                       </button>
                     )}

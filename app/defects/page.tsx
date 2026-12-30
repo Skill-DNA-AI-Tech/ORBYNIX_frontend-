@@ -126,12 +126,16 @@ export default function DefectsPage() {
   async function postComment(e: FormEvent) {
     e.preventDefault();
     if (!selected || !commentDraft.trim()) return;
-    const c = await apiFetch<Comment>('/api/v1/comments', {
-      method: 'POST',
-      body: JSON.stringify({ entity_type: 'defect', entity_id: selected.id, body: commentDraft.trim() }),
-    });
-    setComments((prev) => [...prev, c]);
-    setCommentDraft('');
+    try {
+      const c = await apiFetch<Comment>('/api/v1/comments', {
+        method: 'POST',
+        body: JSON.stringify({ entity_type: 'defect', entity_id: selected.id, body: commentDraft.trim() }),
+      });
+      setComments((prev) => [...prev, c]);
+      setCommentDraft('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to post comment');
+    }
   }
 
   return (
@@ -199,7 +203,7 @@ export default function DefectsPage() {
                         </button>
                       )}
                       {canDelete && (
-                        <button type="button" onClick={(e) => { e.stopPropagation(); void apiFetch(`/api/v1/defects/${d.id}`, { method: 'DELETE' }).then(() => setDefects((p) => p.filter((x) => x.id !== d.id))); }} className="text-[10px] font-bold text-red-500">
+                        <button type="button" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Delete defect "${d.title}"?`)) void apiFetch(`/api/v1/defects/${d.id}`, { method: 'DELETE' }).then(() => setDefects((p) => p.filter((x) => x.id !== d.id))).catch((err) => setError(err instanceof Error ? err.message : 'Delete failed')); }} className="text-[10px] font-bold text-red-500">
                           Delete
                         </button>
                       )}

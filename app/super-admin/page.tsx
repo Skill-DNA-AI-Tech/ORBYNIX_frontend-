@@ -157,14 +157,20 @@ export default function SuperAdminPage() {
   }
 
   async function handleToggleSuspend(c: Company) {
-    const nextStatus = c.status === 'suspended' ? 'active' : 'suspended';
-    await apiFetch(`/api/v1/super-admin/companies/${c.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status: nextStatus }),
-    });
-    setStatusMsg(`${c.name} marked ${nextStatus}.`);
-    await loadCompanies();
-    await loadAudit();
+    setError(null);
+    setStatusMsg(null);
+    try {
+      const nextStatus = c.status === 'suspended' ? 'active' : 'suspended';
+      await apiFetch(`/api/v1/super-admin/companies/${c.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      setStatusMsg(`${c.name} marked ${nextStatus}.`);
+      await loadCompanies();
+      await loadAudit();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Status update failed');
+    }
   }
 
   function patchCardLocal(key: string, patch: Partial<ResolvedCard>) {

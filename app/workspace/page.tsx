@@ -90,9 +90,15 @@ export default function WorkspacePage() {
     try {
       const created = await apiFetch<Message>(
         `/api/v1/channels/${encodeURIComponent(selected.id)}/messages`,
-        { method: 'POST', body: JSON.stringify({ body: text }) },
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            body: text,
+            parent_message_id: parentId || null,
+          }),
+        },
       );
-      setMessages((prev) => [...prev, { ...created, parent_message_id: parentId || null }]);
+      setMessages((prev) => [...prev, created]);
       if (parentId) setThreadDraft('');
       else setDraft('');
     } catch (err) {
@@ -211,18 +217,26 @@ export default function WorkspacePage() {
 
   async function saveEdit() {
     if (!editingMsg || !editingMsg.body.trim()) return;
-    await apiFetch(`/api/v1/messages/${editingMsg.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ body: editingMsg.body.trim() }),
-    });
-    setEditingMsg(null);
-    if (selected) await loadMessages(selected.id);
+    try {
+      await apiFetch(`/api/v1/messages/${editingMsg.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ body: editingMsg.body.trim() }),
+      });
+      setEditingMsg(null);
+      if (selected) await loadMessages(selected.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to edit message');
+    }
   }
 
   async function deleteMsg(msgId: string) {
     if (!window.confirm('Delete this message?')) return;
-    await apiFetch(`/api/v1/messages/${msgId}`, { method: 'DELETE' });
-    if (selected) await loadMessages(selected.id);
+    try {
+      await apiFetch(`/api/v1/messages/${msgId}`, { method: 'DELETE' });
+      if (selected) await loadMessages(selected.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete message');
+    }
   }
 
   const filteredMessages = messages.filter(

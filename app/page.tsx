@@ -4,7 +4,7 @@ import { Shell } from '@/components/ui';
 
 export default function HomePage() {
   return (
-    <Shell title="Overview">
+    <Shell title="Overview" requireAuth={false}>
       <main className="mx-auto max-w-[1440px] p-5 sm:p-8">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div>
