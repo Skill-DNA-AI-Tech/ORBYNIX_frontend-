@@ -7,8 +7,7 @@ on:
       - main
     paths:
       - 'mobile/**'
-    tags:
-      - 'v*'
+      - '.github/workflows/build-android-apk.yml'
 
 permissions:
   contents: write
@@ -49,16 +48,16 @@ jobs:
         id: meta
         working-directory: mobile
         run: |
-          node -e "
-            const fs = require('fs');
-            const cfg = fs.readFileSync('app.config.ts', 'utf8');
-            const nameMatch = cfg.match(/APP_VERSION\s*=\s*'([^']+)'/);
-            const codeMatch = cfg.match(/ANDROID_VERSION_CODE\s*=\s*(\d+)/);
-            const versionName = nameMatch ? nameMatch[1] : '1.0.0';
-            const versionCode = codeMatch ? codeMatch[1] : '1';
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version_name=' + versionName + '\n');
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version_code=' + versionCode + '\n');
-          "
+          node <<'JS'
+          const fs = require('fs');
+          const cfg = fs.readFileSync('app.config.ts', 'utf8');
+          const nameMatch = cfg.match(/APP_VERSION\s*=\s*'([^']+)'/);
+          const codeMatch = cfg.match(/ANDROID_VERSION_CODE\s*=\s*(\d+)/);
+          const versionName = nameMatch ? nameMatch[1] : '1.0.0';
+          const versionCode = codeMatch ? codeMatch[1] : '1';
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version_name=${versionName}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version_code=${versionCode}\n`);
+          JS
 
       - name: Generate native Android project (Expo prebuild)
         working-directory: mobile
@@ -78,35 +77,13 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/orbynix-release.keystore"
-            cat <<EOF >> gradle.properties
-          ORBYNIX_UPLOAD_STORE_FILE=$RUNNER_TEMP/orbynix-release.keystore
-          ORBYNIX_UPLOAD_STORE_PASSWORD=$KEYSTORE_PASS
-          ORBYNIX_UPLOAD_KEY_ALIAS=$KEY_ALIAS
-          ORBYNIX_UPLOAD_KEY_PASSWORD=$KEY_PASS
-          EOF
-            python3 - <<'PY'
-          from pathlib import Path
-          p = Path("app/build.gradle")
-          txt = p.read_text()
-          release_cfg = """        release {
-            if (project.hasProperty('ORBYNIX_UPLOAD_STORE_FILE')) {
-                storeFile file(ORBYNIX_UPLOAD_STORE_FILE)
-                storePassword ORBYNIX_UPLOAD_STORE_PASSWORD
-                keyAlias ORBYNIX_UPLOAD_KEY_ALIAS
-                keyPassword ORBYNIX_UPLOAD_KEY_PASSWORD
-            }
-        }
-"""
-          txt = txt.replace("signingConfigs {\n", "signingConfigs {\n" + release_cfg, 1)
-          bt_parts = txt.split("buildTypes {", 1)
-          if len(bt_parts) == 2:
-              rel_parts = bt_parts[1].split("release {", 1)
-              if len(rel_parts) == 2:
-                  rel_parts[1] = rel_parts[1].replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release", 1)
-                  bt_parts[1] = "release {".join(rel_parts)
-              txt = "buildTypes {".join(bt_parts)
-          p.write_text(txt)
-          PY
+            {
+              echo "ORBYNIX_UPLOAD_STORE_FILE=$RUNNER_TEMP/orbynix-release.keystore"
+              echo "ORBYNIX_UPLOAD_STORE_PASSWORD=$KEYSTORE_PASS"
+              echo "ORBYNIX_UPLOAD_KEY_ALIAS=$KEY_ALIAS"
+              echo "ORBYNIX_UPLOAD_KEY_PASSWORD=$KEY_PASS"
+            } >> gradle.properties
+            python3 ../scripts/patch-android-signing.py
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::ANDROID_KEYSTORE_BASE64 secrets not set — building tester APK with Expo default debug signing."
@@ -130,9 +107,9 @@ jobs:
           VERSION_CODE="${{ steps.meta.outputs.version_code }}"
           APK_NAME="orbynix-v${VERSION_NAME}-b${VERSION_CODE}.apk"
           TAG="apk-v${VERSION_NAME}-b${VERSION_CODE}"
-          cp mobile/android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/$APK_NAME"
+          cp "mobile/android/app/build/outputs/apk/release/app-release.apk" "$RUNNER_TEMP/$APK_NAME"
           SHA256=$(sha256sum "$RUNNER_TEMP/$APK_NAME" | awk '{print $1}')
-          SIZE_MB=$(python3 -c "import os; print(round(os.path.getsize('$RUNNER_TEMP/$APK_NAME') / (1024*1024), 1))")
+          SIZE_MB=$(python3 -c "import os, sys; print(round(os.path.getsize(sys.argv[1]) / (1024*1024), 1))" "$RUNNER_TEMP/$APK_NAME")
           RELEASE_DATE=$(date -u +%Y-%m-%d)
           APK_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${APK_NAME}"
           echo "apk_path=$RUNNER_TEMP/$APK_NAME" >> "$GITHUB_OUTPUT"
@@ -157,27 +134,21 @@ jobs:
           make_latest: true
 
       - name: Update public/version.json with live APK link & SHA-256
+        env:
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          APK_URL: ${{ steps.pkg.outputs.apk_url }}
+          APK_SHA256: ${{ steps.pkg.outputs.sha256 }}
+          APK_SIZE_MB: ${{ steps.pkg.outputs.size_mb }}
+          RELEASE_DATE: ${{ steps.pkg.outputs.release_date }}
         run: |
-          python3 - <<PY
-          import json
-          from pathlib import Path
-          p = Path("public/version.json")
-          data = json.loads(p.read_text()) if p.exists() else {}
-          data["latestVersionName"] = "${{ steps.meta.outputs.version_name }}"
-          data["latestVersionCode"] = int("${{ steps.meta.outputs.version_code }}")
-          data["minSupportedVersionCode"] = data.get("minSupportedVersionCode", 1)
-          data["apkUrl"] = "${{ steps.pkg.outputs.apk_url }}"
-          data["sha256"] = "${{ steps.pkg.outputs.sha256 }}"
-          data["fileSizeMb"] = float("${{ steps.pkg.outputs.size_mb }}")
-          data["releaseDate"] = "${{ steps.pkg.outputs.release_date }}"
-          p.write_text(json.dumps(data, indent=2) + "\n")
-          PY
+          python3 -c 'import json, os, pathlib; p = pathlib.Path("public/version.json"); d = json.loads(p.read_text()) if p.exists() else {}; d.update({"latestVersionName": os.environ["VERSION_NAME"], "latestVersionCode": int(os.environ["VERSION_CODE"]), "minSupportedVersionCode": d.get("minSupportedVersionCode", 1), "apkUrl": os.environ["APK_URL"], "sha256": os.environ["APK_SHA256"], "fileSizeMb": float(os.environ["APK_SIZE_MB"]), "releaseDate": os.environ["RELEASE_DATE"]}); p.write_text(json.dumps(d, indent=2) + "\n")'
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add public/version.json
           if git diff --cached --quiet; then
             echo "public/version.json unchanged."
           else
-            git commit -m "chore(release): update version.json for APK v${{ steps.meta.outputs.version_name }} (b${{ steps.meta.outputs.version_code }}) [skip ci]"
+            git commit -m "chore(release): update version.json for APK v${VERSION_NAME} (b${VERSION_CODE}) [skip ci]"
             git push origin HEAD:main
           fi
